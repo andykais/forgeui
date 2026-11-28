@@ -48,7 +48,27 @@
   interface ComfyFrontend {
     graphToPrompt: () => Promise<{ output: unknown; workflow: unknown }>;
     graph?: { serialize: () => unknown };
-    loadGraphData?: (graph: unknown) => void;
+    /**
+     * Async: it clears the canvas after its first await and only configures
+     * the new graph several awaits later, so it has to be awaited — from
+     * frontend 1.59 the gap is long enough to save an empty graph in.
+     */
+    loadGraphData?: (graph: unknown) => Promise<void> | void;
+    /** The workspace store; `workflow.tabsRestored` exists from frontend 1.58. */
+    extensionManager?: { workflow?: { tabsRestored?: boolean } };
+  }
+
+  /**
+   * Whether ComfyUI's frontend has finished its own startup restore. It puts
+   * `app` on the window *before* restoring tabs, and with no tabs to restore
+   * (`forgetOpenTabs` sees to that) the restore opens a blank workflow — so a
+   * graph loaded before it ends is replaced by an empty "Unsaved Workflow".
+   * The restore has grown more awaits with each release (1.59 added two), so
+   * the window is widening. A frontend too old to report it (before 1.58)
+   * counts as finished, which is how this screen always behaved.
+   */
+  function startupRestored(editor: ComfyFrontend): boolean {
+    return editor.extensionManager?.workflow?.tabsRestored !== false;
   }
 
   function frontend(): ComfyFrontend | null {
@@ -66,6 +86,7 @@
    * The iframe's `load` event fires long before ComfyUI's frontend has
    * booted and put its app on the window, so waiting for the object is the
    * only way to tell "not ready yet" from "this build does not expose it".
+   * The object alone is not enough either: see {@link startupRestored}.
    */
   async function waitForFrontend(
     timeoutMs = FRONTEND_TIMEOUT_MS,
@@ -73,7 +94,9 @@
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       const editor = frontend();
-      if (typeof editor?.graphToPrompt === "function") return editor;
+      if (typeof editor?.graphToPrompt === "function" && startupRestored(editor)) {
+        return editor;
+      }
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
     return null;
@@ -92,7 +115,7 @@
     }
     const detail = await api.workflow(workflowId);
     try {
-      editor.loadGraphData(detail.ui_json);
+      await editor.loadGraphData(detail.ui_json);
       ready = true;
     } catch (cause) {
       unreachable = cause instanceof Error ? cause.message : String(cause);

@@ -32,7 +32,9 @@ test("generate with Stable Diffusion 1.5 and watch it land", async ({ page }) =>
   await expect(page.getByText("ComfyUI connected")).toBeVisible();
 
   await page.locator(".workflow-card").click();
-  await page.getByRole("button", { name: /^Stable Diffusion 1\.5/ }).click();
+  // Not the img2img or inpaint variants, which share the prefix.
+  await page.getByRole("button", { name: /^Stable Diffusion 1\.5(?! \()/ })
+    .click();
   await expect(page.locator('[data-panel-loading="false"]')).toBeVisible();
   await expect(page.locator(".workflow-card")).toContainText(
     "Stable Diffusion 1.5",

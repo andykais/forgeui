@@ -6,7 +6,7 @@
  * sha256 the hasher does, and cheap enough to run at scan time.
  *
  * The discriminators are taken from ComfyUI's own `comfy/model_detection.py`
- * (v0.34.0, the version `scripts/setup-comfy.sh` pins), so the family this
+ * (written against v0.34.0, rechecked at v0.46.4), so the family this
  * reports and the model ComfyUI will actually build agree. When nothing
  * matches the answer is `null`: a wrong family is worse than none, and §6
  * makes detection an improvement to the picker's ordering rather than
@@ -164,6 +164,9 @@ export function detectFamily(header: Header): string | null {
   // MiniMax H3 projects its video and audio patches separately, and is the
   // only joint audio-video model here that does it this way
   // (`comfy/model_detection.py`).
+  // From v0.45 ComfyUI keys H3 on `condition_proj` and calls a checkpoint
+  // without the audio stream `minimax_h3_image`; requiring audio here keeps
+  // those out of this family (they get `null`) rather than misfiling them.
   if (has("video_patch_proj.weight") && has("audio_patch_proj.weight")) {
     return "minimax-h3";
   }

@@ -68,7 +68,7 @@ The fake is only as right as the assumptions it was written from, so there is a
 second suite that checks them — and it brings its own ComfyUI:
 
 ```sh
-deno task comfy:setup     # once: ComfyUI v0.34.0, CPU torch, SD 1.5 (~2 GB)
+deno task comfy:setup     # once: ComfyUI v0.46.4, CPU torch, SD 1.5 (~2 GB)
 deno task test:comfy      # the §14.1 contract check, and one real generation
 deno task test:e2e:comfy  # the same from a browser, including the editor
 ```
