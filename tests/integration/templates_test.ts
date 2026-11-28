@@ -28,6 +28,7 @@ const FAMILIES = [
   ["flux-klein", "flux2"],
   ["illustrious", "sdxl"],
   ["krea2", "krea2"],
+  ["moss-image", "moss-image"],
   ["sd15", "sd15"],
   ["z-image", "z-image"],
 ] as const;

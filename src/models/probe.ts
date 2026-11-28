@@ -171,6 +171,15 @@ export function detectFamily(header: Header): string | null {
     return "minimax-h3";
   }
 
+  // MOSS-Image: one modulation shared by every block, and a fused
+  // up/gate feed-forward (`comfy/model_detection.py`).
+  if (
+    has("shared_block_modulation.weight") &&
+    has("layers.0.proj.ffn_up_gate.weight")
+  ) {
+    return "moss-image";
+  }
+
   // Anima is a Cosmos-Predict2 graph with an LLM adapter bolted on.
   if (
     has("blocks.0.mlp.layer1.weight") &&
@@ -250,6 +259,7 @@ const DECLARED_ARCHITECTURES: readonly [RegExp, string][] = [
   [/ltx[\W_]?(video[\W_]?)?2/, "ltx-2"],
   [/ltx/, "ltx"],
   [/minimax|hailuo/, "minimax-h3"],
+  [/moss[\W_]?image/, "moss-image"],
   [/z[\W_]?image/, "z-image"],
   [/wan[\W_]?(video|x)?[\W_]?2|wan[\W_]?(video|x)/, "wan2"],
   [/qwen/, "qwen-image"],

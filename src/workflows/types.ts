@@ -35,6 +35,10 @@ export type ApiLink = [string, number];
  * Qwen3-VL text encoder: nothing else here shares its latent or its
  * conditioning, so it is a family of one.
  *
+ * `moss-image` is OpenMOSS's MOSS-Image: its own DiT on a Qwen3.5 text
+ * encoder and the small Flux.2 VAE. Sharing the VAE does not make it a
+ * Flux.2: neither its weights nor its LoRAs load into the other.
+ *
  * Since the picker orders by family (§5), this is no longer decoration: it
  * is what tells a user which of their models a workflow can actually use.
  */
@@ -48,6 +52,7 @@ export const FAMILIES = [
   "ltx",
   "ltx-2",
   "minimax-h3",
+  "moss-image",
   "z-image",
   "wan2",
   "qwen-image",

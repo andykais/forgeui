@@ -1,0 +1,182 @@
+{
+  "id": "moss-image",
+  "name": "MOSS-Image",
+  "family": "moss-image",
+  "kind": "image",
+  "category": null,
+  "description": "Text-to-image with MOSS-Image: 25 steps of er_sde at cfg 2.5, a Qwen3.5 encoder, skip-layer guidance on. With \"Enhance the prompt\" on, the same Qwen3.5 rewrites a short prompt into the long caption the model was trained on. The Base checkpoint is a pick of Model.",
+  "params": [
+    {
+      "key": "prompt",
+      "label": "Prompt",
+      "type": "text",
+      "required": true,
+      "bind": "5.value"
+    },
+    {
+      "key": "enhance",
+      "label": "Enhance the prompt",
+      "description": "Rewrite the prompt into a full English caption with the workflow's own Qwen3.5 encoder before encoding it. MOSS-Image is trained on long captions; turn it off when the prompt already is one.",
+      "type": "bool",
+      "default": true,
+      "bind": {
+        "switch": {
+          "input": "8.text",
+          "on": "7.0",
+          "off": "5.STRING"
+        }
+      }
+    },
+    {
+      "key": "negative",
+      "label": "Negative prompt",
+      "type": "text",
+      "default": "nsfw, worst quality, bad anatomy, watermark, jpeg artifact",
+      "bind": "9.text"
+    },
+    {
+      "key": "model",
+      "label": "Model",
+      "type": "model",
+      "description": "SFT is the tuned checkpoint the templates use; Base is the raw one (official settings: 50 steps, cfg 3, euler).",
+      "filter": {
+        "class": "diffusion",
+        "family": "moss-image"
+      },
+      "bind": "1.unet_name"
+    },
+    {
+      "key": "size",
+      "label": "Size",
+      "type": "size",
+      "default": [
+        1024,
+        1024
+      ],
+      "step": 16,
+      "description": "1 to 2 megapixels is where MOSS-Image is trained; it holds up from about 0.25 to 4.",
+      "bind": {
+        "w": "10.width",
+        "h": "10.height"
+      }
+    },
+    {
+      "key": "seed",
+      "label": "Seed",
+      "type": "seed",
+      "default": -1,
+      "bind": "11.seed"
+    },
+    {
+      "key": "loras",
+      "label": "LoRAs",
+      "type": "lora_list",
+      "filter": {
+        "family": "moss-image"
+      },
+      "bind": {
+        "chain": {
+          "model_from": "1.MODEL",
+          "clip_from": null,
+          "model_to": [
+            "4.model"
+          ],
+          "clip_to": null
+        }
+      }
+    },
+    {
+      "key": "steps",
+      "label": "Steps",
+      "type": "int",
+      "min": 1,
+      "max": 100,
+      "advanced": true,
+      "bind": "11.steps"
+    },
+    {
+      "key": "cfg",
+      "label": "CFG",
+      "type": "float",
+      "min": 0,
+      "max": 20,
+      "step": 0.1,
+      "advanced": true,
+      "bind": "11.cfg"
+    },
+    {
+      "key": "sampler",
+      "label": "Sampler",
+      "type": "enum",
+      "options": [
+        "er_sde",
+        "euler",
+        "euler_ancestral",
+        "dpmpp_2m",
+        "dpmpp_sde",
+        "res_multistep"
+      ],
+      "advanced": true,
+      "bind": "11.sampler_name"
+    },
+    {
+      "key": "scheduler",
+      "label": "Scheduler",
+      "type": "enum",
+      "options": [
+        "simple",
+        "normal",
+        "karras",
+        "exponential",
+        "sgm_uniform",
+        "beta"
+      ],
+      "advanced": true,
+      "bind": "11.scheduler"
+    },
+    {
+      "key": "slg_end",
+      "label": "Skip-layer guidance",
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "advanced": true,
+      "description": "How far into sampling skip-layer guidance (layer 22, the official setting) stays on. 0 turns it off.",
+      "bind": "4.end_percent"
+    },
+    {
+      "key": "clip",
+      "label": "Text encoder",
+      "type": "text_encoder",
+      "advanced": true,
+      "bind": "2.clip_name"
+    },
+    {
+      "key": "vae",
+      "label": "VAE",
+      "type": "vae",
+      "advanced": true,
+      "bind": "3.vae_name"
+    },
+    {
+      "key": "max_length",
+      "label": "Enhancer length",
+      "type": "int",
+      "min": 64,
+      "max": 8192,
+      "advanced": true,
+      "bind": "7.max_length",
+      "when": {
+        "param": "enhance",
+        "is": true
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "node": "13",
+      "kind": "image"
+    }
+  ]
+}

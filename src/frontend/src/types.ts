@@ -596,6 +596,7 @@ export const FAMILIES = [
   "ltx",
   "ltx-2",
   "minimax-h3",
+  "moss-image",
   "z-image",
   "wan2",
   "qwen-image",

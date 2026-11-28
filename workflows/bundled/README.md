@@ -1,6 +1,6 @@
 # Bundled workflows
 
-The 26 workflows of DESIGN §4.6, shipped with the app and copied into
+The 32 workflows of DESIGN §4.6, shipped with the app and copied into
 `<appdata>/workflows/bundled/` on every launch. Editing one in the app copies it
 to `<appdata>/workflows/user/<id>/` first, and the user copy shadows this one
 from then on (§4.6).
@@ -27,6 +27,12 @@ from then on (§4.6).
 | `ltx2-i2v`            | LTX-2.3 Image to Video            | ltx-2        | video | image, prompt, negative, size, duration, fps, seed, loras, use_distilled, enhance · model, clip, distilled_lora + distilled_strength (`when` use_distilled), latent_upscale_model, enhancer_lora (`when` enhance), sampler, sigmas_base, sigmas advanced               |
 | `minimax-h3-ia2v`     | MiniMax H3 Image + Audio to Video | minimax-h3   | video | image, audio, prompt, size, duration, start, seed, loras, use_turbo · model, clip, vae, audio_vae, steps (`when` not use_turbo), turbo_lora + turbo_strength + turbo_steps (`when` use_turbo), sampler advanced                                                        |
 | `minimax-h3-i2v`      | MiniMax H3 Image to Video         | minimax-h3   | video | image, prompt, size, duration, seed, loras, use_turbo · model, clip, vae, audio_vae, steps (`when` not use_turbo), turbo_lora + turbo_strength + turbo_steps (`when` use_turbo), sampler advanced                                                                      |
+| `moss-image`          | MOSS-Image                        | moss-image   | image | prompt, enhance, negative, model, size, seed, loras · steps, cfg, sampler, scheduler, slg_end, clip, vae, max_length (`when` enhance) advanced                                                                                                                         |
+| `moss-image-control`  | MOSS-Image (depth control)        | moss-image   | image | image, prompt, negative, strength, control_end, seed, loras · megapixels, steps, cfg, scheduler, shift, control_lora, slg_end, clip, vae, model advanced                                                                                                               |
+| `moss-image-edit`     | MOSS-Image (edit)                 | moss-image   | image | image, prompt (the instruction), negative, seed, loras · megapixels, steps, cfg, sampler, scheduler, edit_lora, edit_strength, slg_end, clip, vae, model advanced                                                                                                      |
+| `moss-image-img2img`  | MOSS-Image (img2img)              | moss-image   | image | `category: img2img`; image, creativity, scale, prompt, negative, seed, loras · use_upscale_model, upscale_model, model_scale, steps, cfg, sampler, scheduler, upscale_method, slg_end, clip, vae, model advanced                                                       |
+| `moss-image-inpaint`  | MOSS-Image (inpaint)              | moss-image   | image | image, prompt, negative, creativity, seed, loras · **Mask** section: mask (`of` image), grow, feather · steps, cfg, sampler, scheduler, slg_end, clip, vae, model advanced                                                                                             |
+| `moss-image-layout`   | MOSS-Image (layout)               | moss-image   | image | prompt, layout (box JSON), characters, negative, size, seed, loras · steps, cfg, sampler, scheduler, slg_end, clip, vae, model advanced                                                                                                                                |
 | `sd15`                | Stable Diffusion 1.5              | sd15         | image | prompt, negative, size, seed, loras · steps, cfg advanced                                                                                                                                                                                                              |
 | `sd15-inpaint`        | Stable Diffusion 1.5 (inpaint)    | sd15         | image | image, prompt, negative, creativity, seed, loras · **Mask** section: mask (`of` image), grow, feather · steps, cfg, sampler, scheduler, model advanced                                                                                                                 |
 | `sd15-img2img`        | Stable Diffusion 1.5 (img2img)    | sd15         | image | `category: img2img`; image, creativity, scale, prompt, negative, seed, loras · use_upscale_model, upscale_model, model_scale, steps, cfg, sampler, scheduler, upscale_method, model advanced                                                                           |
@@ -93,6 +99,48 @@ what the flattened graph needs and what the params bind to.
 The two `breeze-tts-*` graphs have no template: they were written from the
 pack's own node definitions, and its example workflow is where the widget order
 in `src/workflows/nodes.ts` was read from.
+
+## MOSS-Image
+
+The six `moss-image*` workflows follow the official Comfy-Org templates on
+<https://docs.comfy.org/tutorials/image/moss-image/moss-image>
+(`image_moss_image_*.json` in `Comfy-Org/workflow_templates`), and name the
+files those templates name — `moss_image_sft_int8_convrot.safetensors`,
+`qwen3.5_9b_w4a8_gptq.safetensors` (the depth template uses
+`qwen3.5_9b_int8_convrot.safetensors`), `flux2-vae_small.safetensors`, the edit
+and color/depth LoRAs, and `moge_3_vitg_fp16.safetensors` in
+`geometry_estimation/`. They need ComfyUI 0.42 (0.43 for edit and depth
+control). They were written out by a script rather than run through the
+importer: two of the templates are not subgraphs, and the layout one keeps its
+boxes, resolution and layout prompt in the parent document, which the importer
+does not read. None of them has been run here.
+
+- **SFT and Base are one workflow.** The Base templates differ only in the UNet
+  file, so Base is a pick of `model`; its official settings are 50 steps, cfg 3,
+  euler.
+- **The prompt enhancer** is `TextGenerateV2` with the template's own system
+  prompt, behind a `switch` bind as on Krea 2, and on by default as in the
+  template. The template's optional reference image for the enhancer is left
+  out: MOSS-Image itself cannot see it.
+- **Layout takes its boxes as JSON.** `CreateBoundingBoxes` reads the element
+  list on its `bboxes` input as a plain string, so the `layout` param is a text
+  field holding
+  `[{"type": "obj" | "text", "bbox": [top, left, bottom, right], "desc": …, "text": …, "color_palette": […]}]`
+  on a 0–1000 grid, and its canvas (`editor_state`) is sent empty as
+  `{"__value__": []}` — a bare list would read as a link. The bundled **Poster**
+  template is the official example converted to that shape. There is no enhancer
+  on it, as in the template: it would rewrite the layout away.
+- **Edit** feeds the scaled picture to both `TextEncodeMOSSImageEdit` nodes as
+  `images.image_0`, at cfg 4 as the template says. Only one reference: the node
+  takes up to ten, but an `image` param cannot be optional yet.
+- **Depth control** keeps the depth half of the template. Its color half is a
+  `Painter` node the user paints flat color regions in, which nothing in the app
+  can do; the template ships it disconnected too.
+- **img2img and inpaint are not from a template** — MOSS-Image has neither. They
+  are the family shapes below on MOSS-Image's own schedule (25 steps of er_sde,
+  cfg 2.5, a real negative, skip-layer guidance). The inpaint is differential
+  diffusion and a noise mask: there is no inpainting model or mask conditioning
+  for MOSS-Image.
 
 `krea2` changed model in the process. The graph here was **Flux.1 Krea [dev]**,
 a Flux-family model; the page it is named after covers **Krea 2**, which runs on

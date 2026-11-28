@@ -91,7 +91,8 @@ export const CORE_NODES: Record<string, NodeSchema> = {
   },
   ModelSamplingAuraFlow: {
     inputs: ["model"],
-    widgets: ["shift"],
+    // `sampling` is optional and advanced; `moss-image-control` sets it.
+    widgets: ["shift", "sampling"],
     outputs: ["MODEL"],
   },
   // ---- utility nodes the official templates wire in (§7) -----------------
@@ -202,6 +203,123 @@ export const CORE_NODES: Record<string, NodeSchema> = {
   EmptyFlux2LatentImage: {
     widgets: ["width", "height", "batch_size"],
     outputs: ["LATENT"],
+  },
+  // ---- MOSS-Image (comfy_extras/nodes_moss_image.py and friends) ---------
+  /**
+   * Skip-layer guidance on the uncond pass only. MOSS-Image's official setting
+   * skips single layer 22 for the first half of sampling.
+   */
+  SkipLayerGuidanceDiTSimple: {
+    inputs: ["model"],
+    widgets: ["double_layers", "single_layers", "start_percent", "end_percent"],
+    outputs: ["MODEL"],
+  },
+  /**
+   * The prompt enhancer's second version. Its `on` option orders its widgets
+   * differently from `TextGenerate`'s — `presence_penalty` before `seed` —
+   * and it adds `mtp` after `use_default_template`.
+   */
+  TextGenerateV2: {
+    inputs: ["clip", "system_prompt"],
+    widgets: [
+      "prompt",
+      "max_length",
+      "sampling_mode",
+      "thinking",
+      "use_default_template",
+      "mtp",
+    ],
+    dynamic: {
+      sampling_mode: {
+        on: [
+          "temperature",
+          "top_k",
+          "top_p",
+          "min_p",
+          "repetition_penalty",
+          "presence_penalty",
+          "seed",
+        ],
+        off: [],
+      },
+    },
+    outputs: ["STRING", "STRING"],
+  },
+  /**
+   * Boxes drawn on a canvas, or read from `bboxes` — which takes the element
+   * JSON as a plain string, and is how `moss-image-layout` feeds it without
+   * the canvas. `editor_state` is the canvas itself; a prompt carries it as
+   * `{"__value__": [...]}`, since a bare list would read as a link.
+   */
+  CreateBoundingBoxes: {
+    inputs: ["background", "bboxes"],
+    widgets: ["width", "height", "editor_state"],
+    outputs: ["IMAGE", "BOUNDING_BOX", "ARRAY"],
+  },
+  /** Prompt + boxes into the JSON layout caption MOSS-Image was trained on. */
+  MOSSImageLayoutPrompt: {
+    inputs: ["element"],
+    widgets: ["prompt", "width", "height", "character_boxes"],
+    outputs: ["STRING"],
+  },
+  /**
+   * An edit instruction encoded with its reference pictures. `images` is an
+   * Autogrow input, so the prompt names each slot `images.image_<n>`.
+   */
+  TextEncodeMOSSImageEdit: {
+    inputs: ["clip", "images.image_0", "images.image_1", "vae"],
+    widgets: ["prompt", "edit_format", "image_strength"],
+    outputs: ["CONDITIONING"],
+  },
+  /** Color-region and depth maps for the color/depth control LoRA. */
+  MOSSImageControl: {
+    inputs: ["positive", "negative", "vae", "color_map", "depth_map"],
+    widgets: ["strength", "start_percent", "end_percent"],
+    outputs: ["CONDITIONING", "CONDITIONING"],
+  },
+  TemporalScoreRescaling: {
+    inputs: ["model"],
+    widgets: ["tsr_k", "tsr_sigma"],
+    outputs: ["MODEL"],
+  },
+  SamplerER_SDE: {
+    widgets: ["solver_type", "max_stage", "eta", "s_noise"],
+    outputs: ["SAMPLER"],
+  },
+  SamplerCustom: {
+    inputs: [
+      "model",
+      "positive",
+      "negative",
+      "sampler",
+      "sigmas",
+      "latent_image",
+    ],
+    widgets: ["add_noise", "noise_seed", "cfg"],
+    after: { noise_seed: "randomize" },
+    outputs: ["output", "denoised_output"],
+  },
+  // MoGe 3 geometry estimation; the model lives in `geometry_estimation/`.
+  LoadMoGeModel: {
+    widgets: ["model_name"],
+    outputs: ["MOGE_MODEL"],
+  },
+  MoGeInference: {
+    inputs: ["moge_model", "image"],
+    widgets: [
+      "resolution_level",
+      "fov_x_degrees",
+      "batch_size",
+      "force_projection",
+      "apply_mask",
+      "refine_steps",
+    ],
+    outputs: ["MOGE_GEOMETRY"],
+  },
+  MoGeRender: {
+    inputs: ["moge_geometry"],
+    widgets: ["output"],
+    outputs: ["IMAGE"],
   },
   EmptyLatentImage: {
     widgets: ["width", "height", "batch_size"],

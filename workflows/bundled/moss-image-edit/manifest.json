@@ -1,0 +1,181 @@
+{
+  "id": "moss-image-edit",
+  "name": "MOSS-Image (edit)",
+  "family": "moss-image",
+  "kind": "image",
+  "category": null,
+  "description": "Edit a picture with a short instruction: MOSS-Image's edit LoRA redraws the same frame with only the described change. The picture is scaled to about one megapixel first. Say what to change and what to keep.",
+  "params": [
+    {
+      "key": "image",
+      "label": "Image",
+      "type": "image",
+      "required": true,
+      "bind": "6.image"
+    },
+    {
+      "key": "prompt",
+      "label": "Instruction",
+      "type": "text",
+      "required": true,
+      "description": "What to change, e.g. \"Change only the jacket to a black wool coat; keep the face, pose and background unchanged.\"",
+      "bind": "10.prompt"
+    },
+    {
+      "key": "negative",
+      "label": "Negative prompt",
+      "type": "text",
+      "default": "nsfw, worst quality, bad anatomy, watermark, jpeg artifact",
+      "bind": "11.prompt"
+    },
+    {
+      "key": "seed",
+      "label": "Seed",
+      "type": "seed",
+      "default": -1,
+      "bind": "12.seed"
+    },
+    {
+      "key": "loras",
+      "label": "LoRAs",
+      "type": "lora_list",
+      "filter": {
+        "family": "moss-image"
+      },
+      "bind": {
+        "chain": {
+          "model_from": "2.MODEL",
+          "clip_from": null,
+          "model_to": [
+            "3.model"
+          ],
+          "clip_to": null
+        }
+      }
+    },
+    {
+      "key": "megapixels",
+      "label": "Megapixels",
+      "type": "float",
+      "min": 0.25,
+      "max": 4,
+      "step": 0.25,
+      "advanced": true,
+      "description": "The size the picture is scaled to before editing, and so the size of the result.",
+      "bind": "7.megapixels"
+    },
+    {
+      "key": "steps",
+      "label": "Steps",
+      "type": "int",
+      "min": 1,
+      "max": 100,
+      "advanced": true,
+      "bind": "12.steps"
+    },
+    {
+      "key": "cfg",
+      "label": "CFG",
+      "type": "float",
+      "min": 0,
+      "max": 20,
+      "step": 0.1,
+      "advanced": true,
+      "bind": "12.cfg",
+      "description": "The edit LoRA is tuned for 4."
+    },
+    {
+      "key": "sampler",
+      "label": "Sampler",
+      "type": "enum",
+      "options": [
+        "er_sde",
+        "euler",
+        "euler_ancestral",
+        "dpmpp_2m",
+        "dpmpp_sde",
+        "res_multistep"
+      ],
+      "advanced": true,
+      "bind": "12.sampler_name"
+    },
+    {
+      "key": "scheduler",
+      "label": "Scheduler",
+      "type": "enum",
+      "options": [
+        "simple",
+        "normal",
+        "karras",
+        "exponential",
+        "sgm_uniform",
+        "beta"
+      ],
+      "advanced": true,
+      "bind": "12.scheduler"
+    },
+    {
+      "key": "edit_lora",
+      "label": "Edit LoRA",
+      "type": "model",
+      "filter": {
+        "class": "lora"
+      },
+      "advanced": true,
+      "bind": "2.lora_name"
+    },
+    {
+      "key": "edit_strength",
+      "label": "Edit LoRA strength",
+      "type": "float",
+      "min": 0,
+      "max": 2,
+      "step": 0.05,
+      "advanced": true,
+      "bind": "2.strength_model"
+    },
+    {
+      "key": "slg_end",
+      "label": "Skip-layer guidance",
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "advanced": true,
+      "description": "How far into sampling skip-layer guidance (layer 22, the official setting) stays on. 0 turns it off.",
+      "bind": "3.end_percent"
+    },
+    {
+      "key": "clip",
+      "label": "Text encoder",
+      "type": "text_encoder",
+      "advanced": true,
+      "bind": "4.clip_name"
+    },
+    {
+      "key": "vae",
+      "label": "VAE",
+      "type": "vae",
+      "advanced": true,
+      "bind": "5.vae_name"
+    },
+    {
+      "key": "model",
+      "label": "Model",
+      "type": "model",
+      "description": "SFT is the tuned checkpoint the templates use; Base is the raw one (official settings: 50 steps, cfg 3, euler).",
+      "filter": {
+        "class": "diffusion",
+        "family": "moss-image"
+      },
+      "advanced": true,
+      "bind": "1.unet_name"
+    }
+  ],
+  "outputs": [
+    {
+      "node": "14",
+      "kind": "image"
+    }
+  ]
+}
