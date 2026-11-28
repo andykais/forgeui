@@ -109,11 +109,15 @@ files those templates name — `moss_image_sft_int8_convrot.safetensors`,
 `qwen3.5_9b_w4a8_gptq.safetensors` (the depth template uses
 `qwen3.5_9b_int8_convrot.safetensors`), `flux2-vae_small.safetensors`, the edit
 and color/depth LoRAs, and `moge_3_vitg_fp16.safetensors` in
-`geometry_estimation/`. They need ComfyUI 0.42 (0.43 for edit and depth
-control). They were written out by a script rather than run through the
-importer: two of the templates are not subgraphs, and the layout one keeps its
-boxes, resolution and layout prompt in the parent document, which the importer
-does not read. None of them has been run here.
+`geometry_estimation/`. **They need ComfyUI v0.44.0 or later**, newer than the
+v0.34.0 the Containerfile and `comfy:setup` pin: the MOSS nodes arrived in
+v0.42.0, edit and depth control in v0.43.0, and the prompt enhancer's
+`TextGenerateV2` in v0.44.0. The node schemas here were read from v0.46.0. On an
+older ComfyUI the first MOSS node in the graph is refused as "not found". They
+were written out by a script rather than run through the importer: two of the
+templates are not subgraphs, and the layout one keeps its boxes, resolution and
+layout prompt in the parent document, which the importer does not read. None of
+them has been run here.
 
 - **SFT and Base are one workflow.** The Base templates differ only in the UNet
   file, so Base is a pick of `model`; its official settings are 50 steps, cfg 3,
