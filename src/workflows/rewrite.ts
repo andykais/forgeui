@@ -1,8 +1,10 @@
 import { parseBind } from "./manifest.ts";
 import { outputSlot } from "./nodes.ts";
+import { characterNumbers, elementsJson } from "./boxes.ts";
 import type {
   ApiGraph,
   ApiLink,
+  LayoutBox,
   LoraChain,
   LoraRow,
   Manifest,
@@ -172,6 +174,21 @@ function applyParam(
         return;
       }
       setScalar(graph, param.bind, value, where);
+      return;
+    }
+    case "boxes": {
+      // One layout, two inputs: the element JSON, and which of those boxes
+      // are characters, counted as the layout node counts them (§4.3.1).
+      const boxes = (value ?? []) as LayoutBox[];
+      setScalar(graph, param.bind.elements, elementsJson(boxes), where);
+      if (param.bind.characters) {
+        setScalar(
+          graph,
+          param.bind.characters,
+          characterNumbers(boxes),
+          `${where}.characters`,
+        );
+      }
       return;
     }
     case "image":

@@ -1,5 +1,6 @@
 import { api } from "../api.ts";
 import type {
+  LayoutBox,
   LoraRow,
   Manifest,
   Param,
@@ -40,6 +41,8 @@ export function defaultFor(param: Param): unknown {
       return (param.default as string) ?? "";
     case "lora_list":
       return ((param.default as LoraRow[]) ?? []).map((row) => ({ ...row }));
+    case "boxes":
+      return structuredClone((param.default as LayoutBox[] | undefined) ?? []);
     default:
       return null;
   }
@@ -245,7 +248,7 @@ class PanelState {
 
   /**
    * §11.2: manifest defaults for everything except text params and attached
-   * inputs — what the user authored is kept.
+   * inputs — what the user authored is kept, a drawn layout included.
    */
   resetToDefaults(): void {
     if (!this.manifest) return;
@@ -254,6 +257,7 @@ class PanelState {
     for (const param of this.manifest.params) {
       if (
         param.type === "text" ||
+        param.type === "boxes" ||
         param.type === "image" ||
         param.type === "mask" ||
         param.type === "video" ||

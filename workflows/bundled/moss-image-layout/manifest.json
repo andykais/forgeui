@@ -4,7 +4,7 @@
   "family": "moss-image",
   "kind": "image",
   "category": null,
-  "description": "Text-to-image with MOSS-Image, where boxes say what goes where. Each box has a caption, and a text box also renders its text verbatim. The boxes are typed as JSON for now; the bundled \"Poster\" template shows the shape. No prompt enhancer: it would rewrite the layout away.",
+  "description": "Text-to-image with MOSS-Image, where boxes say what goes where: draw them on the canvas, caption each, and a text box renders its words verbatim. The bundled \"Poster\" template is the official example. No prompt enhancer: it would rewrite the layout away.",
   "params": [
     {
       "key": "prompt",
@@ -15,18 +15,15 @@
       "bind": "9.prompt"
     },
     {
-      "key": "layout",
-      "label": "Boxes",
-      "type": "text",
-      "description": "A JSON list, background first and foreground last. Each entry: {\"type\": \"obj\" or \"text\", \"bbox\": [top, left, bottom, right] on a 0–1000 grid, \"desc\": caption, \"text\": the words (text boxes only), \"color_palette\": [\"#hex\", …] (optional)}. Empty is a plain text-to-image.",
-      "bind": "7.value"
-    },
-    {
-      "key": "characters",
-      "label": "Character boxes",
-      "type": "text",
-      "description": "Which object boxes are characters rather than objects, by position in the list counting from 1, e.g. \"1, 3\".",
-      "bind": "9.character_boxes"
+      "key": "boxes",
+      "label": "Layout",
+      "type": "boxes",
+      "size": "size",
+      "description": "Draw a box for each thing to place, background first. A text box renders its words verbatim; tick Character on a person or creature. No boxes is a plain text-to-image.",
+      "bind": {
+        "elements": "7.value",
+        "characters": "9.character_boxes"
+      }
     },
     {
       "key": "negative",

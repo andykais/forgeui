@@ -6,6 +6,7 @@
   import Plus from "@lucide/svelte/icons/plus";
   import { untrack } from "svelte";
   import type {
+    LayoutBox,
     Lineage,
     LineageNode,
     Output,
@@ -18,6 +19,7 @@
   import { toasts } from "../stores/toasts.svelte.ts";
   import { panel } from "../stores/panel.svelte.ts";
   import { inputMediaUrl, isAudioUrl } from "../lib/media.ts";
+  import { boxSummary } from "../lib/boxes.ts";
   import Popover from "./Popover.svelte";
   import MediaThumb from "./MediaThumb.svelte";
 
@@ -292,6 +294,20 @@
     );
   }
 
+  /** A drawn layout (§4.3.1): a list of boxes, each with a grid `bbox`. */
+  function isBoxList(value: unknown): value is LayoutBox[] {
+    return (
+      Array.isArray(value) &&
+      value.length > 0 &&
+      value.every(
+        (entry) =>
+          entry !== null &&
+          typeof entry === "object" &&
+          Array.isArray((entry as Record<string, unknown>).bbox),
+      )
+    );
+  }
+
   /**
    * Every model filename a param already shows. The roles above the params
    * named the same files a second time — the same LoRA as a `lora` row and
@@ -554,7 +570,24 @@
       {#each params as [key, value] (key)}
         <div class="field">
           <div class="key">{key}</div>
-          {#if isLoraList(value)}
+          {#if isBoxList(value)}
+            <!-- A layout reads as its boxes, in the order the model reads them. -->
+            <ol class="layout-boxes">
+              {#each value as box, i (i)}
+                <li>
+                  <span class="mono dim">{i + 1}</span>
+                  <span class="mono box-kind"
+                    >{box.type === "text"
+                      ? "text"
+                      : box.character
+                        ? "character"
+                        : "object"}</span
+                  >
+                  <span>{boxSummary(box)}</span>
+                </li>
+              {/each}
+            </ol>
+          {:else if isLoraList(value)}
             <div class="loras">
               {#each value as Record<string, unknown>[] as entry (entry.name)}
                 {@const lora = loraOf(entry)}
@@ -1072,5 +1105,38 @@
 
   .template-link:hover {
     text-decoration: underline;
+  }
+
+  .layout-boxes {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 12px;
+  }
+
+  .layout-boxes li {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+  }
+
+  .layout-boxes li > span {
+    flex: none;
+  }
+
+  .layout-boxes li > span:last-child {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .box-kind {
+    font-size: 10px;
+    color: var(--text-3);
   }
 </style>

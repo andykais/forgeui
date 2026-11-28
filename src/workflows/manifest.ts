@@ -25,6 +25,7 @@ import {
 } from "./types.ts";
 import { CORE_NODES, outputSlot, PACK_OF_NODE } from "./nodes.ts";
 import { whenChain } from "./visibility.ts";
+import { parseBoxes } from "./boxes.ts";
 
 export class ManifestError extends Error {
   override readonly name = "ManifestError";
@@ -534,6 +535,32 @@ function validateParam(
           ? { of: nonEmptyStr(raw.of, `${at}.of`) }
           : {}),
       };
+    case "boxes": {
+      const bind = record(raw.bind, `${at}.bind`);
+      const elements = nonEmptyStr(bind.elements, `${at}.bind.elements`);
+      assertBindTarget(graph, elements, `${at}.bind.elements`);
+      const characters = bind.characters === undefined
+        ? undefined
+        : nonEmptyStr(bind.characters, `${at}.bind.characters`);
+      if (characters !== undefined) {
+        assertBindTarget(graph, characters, `${at}.bind.characters`);
+      }
+      let boxes;
+      try {
+        boxes = raw.default === undefined ? undefined : parseBoxes(raw.default);
+      } catch (error) {
+        throw new ManifestError(`${at}.default: ${(error as Error).message}`);
+      }
+      return {
+        ...common,
+        type,
+        bind: { elements, ...(characters ? { characters } : {}) },
+        ...(raw.size !== undefined
+          ? { size: nonEmptyStr(raw.size, `${at}.size`) }
+          : {}),
+        ...(boxes !== undefined ? { default: boxes } : {}),
+      };
+    }
   }
 }
 
@@ -664,6 +691,22 @@ export function validateManifest(
     ) {
       throw new ManifestError(
         `manifest.params (${param.key}).of: no param "${param.of}"`,
+      );
+    }
+  }
+  // A layout's canvas takes the aspect of a size param (§4.3.1).
+  for (const param of params) {
+    if (param.type !== "boxes" || param.size === undefined) continue;
+    const size = params.find((other) => other.key === param.size);
+    if (!size) {
+      throw new ManifestError(
+        `manifest.params (${param.key}).size: no param "${param.size}"`,
+      );
+    }
+    if (size.type !== "size") {
+      throw new ManifestError(
+        `manifest.params (${param.key}).size: "${param.size}" is a ` +
+          `${size.type} param, and the canvas takes its shape from a size`,
       );
     }
   }

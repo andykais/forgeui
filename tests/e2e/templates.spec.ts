@@ -20,7 +20,7 @@ test("Templates sits on the rail and lists the bundled Upscale templates", async
   await page.getByRole("link", { name: "Templates" }).click();
   await expect(page.getByRole("heading", { name: "Templates" })).toBeVisible();
   // One per image family, each on its img2img workflow.
-  await expect(page.getByRole("cell", { name: "Upscale 2×" })).toHaveCount(6);
+  await expect(page.getByRole("cell", { name: "Upscale 2×" })).toHaveCount(7);
 
   await page.getByRole("row", { name: /Krea 2 Turbo \(img2img\)/ }).click();
   await expect(page.getByLabel("Template name")).toHaveValue("Upscale 2×");

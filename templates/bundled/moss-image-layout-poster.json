@@ -6,8 +6,74 @@
   "workflow": "moss-image-layout",
   "values": {
     "prompt": "Dark fantasy editorial poster in a lush overgrown ruin: a knight in moss-covered plate armour in a heroic kneeling pose, torso upright and head lifted, one hand gripping a massive greatsword planted point-down beside him, the other forearm on his raised knee, a dense bouquet of daisies and pink roses growing out of the open helmet instead of a face, ivy and crumbling columns behind, petals drifting in the air, soft volumetric light from above, deep green and moss palette with muted cream type.",
-    "layout": "[\n{\"type\": \"text\", \"bbox\": [55, 0, 380, 1000], \"text\": \"MOSS\", \"desc\": \"Across the top of the poster, enormous cream serif capitals spell , with oversized high-contrast letterforms cropped by both the left and right edges so the word extends beyond the composition. The typography is flat, bold, and sharply defined against a dark background\"},\n{\"type\": \"obj\", \"bbox\": [180, 140, 1000, 899], \"desc\": \"A knight in moss-covered steel plate armour strikes a heroic kneeling pose: one knee planted on the ground, the other leg bent forward with the foot braced, torso upright and chest pushed forward, shoulders back, head lifted and facing straight ahead, one gauntleted hand gripping the hilt of a massive greatsword planted point-down beside him, the other forearm resting on his raised knee, the broad blade weathered and rust-streaked, a dense bouquet of white daisies and pink roses bursting from the open helmet instead of a face, ivy, ferns and tumbled stonework behind him\"},\n{\"type\": \"text\", \"bbox\": [25, 30, 91, 230], \"text\": \"MOSS IMAGE\\nPROJECT\", \"desc\": \"In the top-left corner, two lines of tiny cream uppercase sans-serif type read , set in a compact left-aligned block with tight line spacing. The surrounding area remains dark and unobstructed\"},\n{\"type\": \"text\", \"bbox\": [640, 60, 779, 329], \"text\": \"\\\"ALL THAT FADES\\nWAS NEVER MEANT\\nTO REMAIN\\\"\", \"desc\": \"A compact three-line text block in the upper-left portion of the specified region, reading in small cream-colored uppercase serif lettering. The words are enclosed by thin cream quotation marks at the beginning and end, with centered line alignment, tight line spacing, and a subtle dark shadow for legibility against the underlying background\"},\n{\"type\": \"text\", \"bbox\": [430, 650, 600, 1000], \"text\": \"EVEN THE ARMOUR CANNOT CARRY EVERYTHING.\\nWHAT HAS NO GROUND READS THE DEEPEST.\", \"desc\": \"A compact paragraph of tiny cream uppercase serif lettering on the right, arranged across two tightly spaced lines and reading The text sits against a dark background with restrained line spacing and clean margins\"},\n{\"type\": \"text\", \"bbox\": [750, 480, 970, 1000], \"text\": \"\\\"WITHIN THE HOLLOW,\\nSOMETHING ALWAYS\\nTAKES ROOT.\\\"\", \"desc\": \"Large cream serif capitals reading are arranged as three centered lines at the bottom right, with generous line spacing and a thin dark quotation mark enclosing the text block\"}\n]",
-    "characters": "2"
+    "boxes": [
+      {
+        "type": "text",
+        "bbox": [
+          55,
+          0,
+          380,
+          1000
+        ],
+        "text": "MOSS",
+        "desc": "Across the top of the poster, enormous cream serif capitals spell , with oversized high-contrast letterforms cropped by both the left and right edges so the word extends beyond the composition. The typography is flat, bold, and sharply defined against a dark background"
+      },
+      {
+        "type": "obj",
+        "bbox": [
+          180,
+          140,
+          1000,
+          899
+        ],
+        "desc": "A knight in moss-covered steel plate armour strikes a heroic kneeling pose: one knee planted on the ground, the other leg bent forward with the foot braced, torso upright and chest pushed forward, shoulders back, head lifted and facing straight ahead, one gauntleted hand gripping the hilt of a massive greatsword planted point-down beside him, the other forearm resting on his raised knee, the broad blade weathered and rust-streaked, a dense bouquet of white daisies and pink roses bursting from the open helmet instead of a face, ivy, ferns and tumbled stonework behind him",
+        "character": true
+      },
+      {
+        "type": "text",
+        "bbox": [
+          25,
+          30,
+          91,
+          230
+        ],
+        "text": "MOSS IMAGE\nPROJECT",
+        "desc": "In the top-left corner, two lines of tiny cream uppercase sans-serif type read , set in a compact left-aligned block with tight line spacing. The surrounding area remains dark and unobstructed"
+      },
+      {
+        "type": "text",
+        "bbox": [
+          640,
+          60,
+          779,
+          329
+        ],
+        "text": "\"ALL THAT FADES\nWAS NEVER MEANT\nTO REMAIN\"",
+        "desc": "A compact three-line text block in the upper-left portion of the specified region, reading in small cream-colored uppercase serif lettering. The words are enclosed by thin cream quotation marks at the beginning and end, with centered line alignment, tight line spacing, and a subtle dark shadow for legibility against the underlying background"
+      },
+      {
+        "type": "text",
+        "bbox": [
+          430,
+          650,
+          600,
+          1000
+        ],
+        "text": "EVEN THE ARMOUR CANNOT CARRY EVERYTHING.\nWHAT HAS NO GROUND READS THE DEEPEST.",
+        "desc": "A compact paragraph of tiny cream uppercase serif lettering on the right, arranged across two tightly spaced lines and reading The text sits against a dark background with restrained line spacing and clean margins"
+      },
+      {
+        "type": "text",
+        "bbox": [
+          750,
+          480,
+          970,
+          1000
+        ],
+        "text": "\"WITHIN THE HOLLOW,\nSOMETHING ALWAYS\nTAKES ROOT.\"",
+        "desc": "Large cream serif capitals reading are arranged as three centered lines at the bottom right, with generous line spacing and a thin dark quotation mark enclosing the text block"
+      }
+    ]
   },
   "ask": []
 }

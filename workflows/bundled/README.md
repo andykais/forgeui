@@ -32,7 +32,7 @@ from then on (§4.6).
 | `moss-image-edit`     | MOSS-Image (edit)                 | moss-image   | image | image, prompt (the instruction), negative, seed, loras · megapixels, steps, cfg, sampler, scheduler, edit_lora, edit_strength, slg_end, clip, vae, model advanced                                                                                                      |
 | `moss-image-img2img`  | MOSS-Image (img2img)              | moss-image   | image | `category: img2img`; image, creativity, scale, prompt, negative, seed, loras · use_upscale_model, upscale_model, model_scale, steps, cfg, sampler, scheduler, upscale_method, slg_end, clip, vae, model advanced                                                       |
 | `moss-image-inpaint`  | MOSS-Image (inpaint)              | moss-image   | image | image, prompt, negative, creativity, seed, loras · **Mask** section: mask (`of` image), grow, feather · steps, cfg, sampler, scheduler, slg_end, clip, vae, model advanced                                                                                             |
-| `moss-image-layout`   | MOSS-Image (layout)               | moss-image   | image | prompt, layout (box JSON), characters, negative, size, seed, loras · steps, cfg, sampler, scheduler, slg_end, clip, vae, model advanced                                                                                                                                |
+| `moss-image-layout`   | MOSS-Image (layout)               | moss-image   | image | prompt, boxes (drawn on a canvas), negative, size, seed, loras · steps, cfg, sampler, scheduler, slg_end, clip, vae, model advanced                                                                                                                                    |
 | `sd15`                | Stable Diffusion 1.5              | sd15         | image | prompt, negative, size, seed, loras · steps, cfg advanced                                                                                                                                                                                                              |
 | `sd15-inpaint`        | Stable Diffusion 1.5 (inpaint)    | sd15         | image | image, prompt, negative, creativity, seed, loras · **Mask** section: mask (`of` image), grow, feather · steps, cfg, sampler, scheduler, model advanced                                                                                                                 |
 | `sd15-img2img`        | Stable Diffusion 1.5 (img2img)    | sd15         | image | `category: img2img`; image, creativity, scale, prompt, negative, seed, loras · use_upscale_model, upscale_model, model_scale, steps, cfg, sampler, scheduler, upscale_method, model advanced                                                                           |
@@ -122,14 +122,16 @@ does not read. None of them has been run here.
   prompt, behind a `switch` bind as on Krea 2, and on by default as in the
   template. The template's optional reference image for the enhancer is left
   out: MOSS-Image itself cannot see it.
-- **Layout takes its boxes as JSON.** `CreateBoundingBoxes` reads the element
-  list on its `bboxes` input as a plain string, so the `layout` param is a text
-  field holding
-  `[{"type": "obj" | "text", "bbox": [top, left, bottom, right], "desc": …, "text": …, "color_palette": […]}]`
-  on a 0–1000 grid, and its canvas (`editor_state`) is sent empty as
-  `{"__value__": []}` — a bare list would read as a link. The bundled **Poster**
-  template is the official example converted to that shape. There is no enhancer
-  on it, as in the template: it would rewrite the layout away.
+- **Layout is drawn, with the `boxes` param** (DESIGN §4.3.1): a canvas shaped
+  like Size, a box per thing, each an object or a text with a caption.
+  `CreateBoundingBoxes` reads the boxes on its `bboxes` input as element JSON,
+  which is what the param writes there, so the node's own canvas
+  (`editor_state`) is sent empty as `{"__value__": []}` — a bare list would read
+  as a link. The same param writes the character boxes' numbers into
+  `MOSSImageLayoutPrompt.character_boxes`, so they follow the boxes when one is
+  reordered or deleted. The bundled **Poster** template is the official example.
+  There is no enhancer on it, as in the template: it would rewrite the layout
+  away.
 - **Edit** feeds the scaled picture to both `TextEncodeMOSSImageEdit` nodes as
   `images.image_0`, at cfg 4 as the template says. Only one reference: the node
   takes up to ten, but an `image` param cannot be optional yet.

@@ -80,6 +80,7 @@ export const PARAM_TYPES = [
   "mask",
   "video",
   "audio",
+  "boxes",
 ] as const;
 export type ParamType = typeof PARAM_TYPES[number];
 
@@ -304,7 +305,40 @@ export interface MediaParam extends ParamCommon {
   of?: string;
 }
 
+/** One box of a `boxes` param (§4.3.1), as the job and the sidecar hold it. */
+export interface LayoutBox {
+  type: "obj" | "text";
+  /** `[top, left, bottom, right]` on a 0–1000 grid over the picture. */
+  bbox: [number, number, number, number];
+  /** The caption. */
+  desc: string;
+  /** Text boxes: the words to render verbatim. */
+  text?: string;
+  /** Up to five `#rrggbb` colours. */
+  color_palette?: string[];
+  /** Objects: labelled a character rather than an object. */
+  character?: boolean;
+}
+
+/**
+ * A layout drawn as boxes (§4.3.1). One param writes two inputs, so the
+ * character numbers cannot drift from the boxes they name.
+ */
+export interface BoxesParam extends ParamCommon {
+  type: "boxes";
+  bind: {
+    /** Gets the element JSON `CreateBoundingBoxes` reads on `bboxes`. */
+    elements: string;
+    /** Gets `"1, 3"`: the 1-based positions of the character boxes. */
+    characters?: string;
+  };
+  /** The `size` param whose aspect the canvas takes. */
+  size?: string;
+  default?: LayoutBox[];
+}
+
 export type Param =
+  | BoxesParam
   | TextParam
   | NumberParam
   | BoolParam

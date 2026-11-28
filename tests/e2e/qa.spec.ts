@@ -604,15 +604,59 @@ test("MOSS-Image", async ({ page }) => {
   await panel(
     /^MOSS-Image \(layout\)/,
     "Layout",
-    "Prompt, the boxes as JSON, which boxes are characters.",
+    "Prompt and the layout canvas, shaped like Size; empty, it says how to start.",
     "The same sampling set as text to image, no enhancer.",
   );
-  await shot(page, group, "Layout, Poster template", "The bundled Poster template: the official example's boxes.", async () => {
+  const canvas = page.locator("[data-boxes-canvas]");
+  /** Drag across the canvas between two points given as fractions of it. */
+  const drag = async (from: [number, number], to: [number, number]) => {
+    const box = (await canvas.boundingBox())!;
+    await page.mouse.move(box.x + box.width * from[0], box.y + box.height * from[1]);
+    await page.mouse.down();
+    for (let i = 1; i <= 8; i++) {
+      await page.mouse.move(
+        box.x + box.width * (from[0] + (to[0] - from[0]) * (i / 8)),
+        box.y + box.height * (from[1] + (to[1] - from[1]) * (i / 8)),
+      );
+    }
+    await page.mouse.up();
+  };
+  await shot(page, group, "Layout, a box drawn", "Dragged on the canvas: box 1, selected, its fields underneath.", async () => {
+    await page.locator('[data-param="boxes"]').scrollIntoViewIfNeeded();
+    await drag([0.15, 0.3], [0.85, 0.95]);
+    await page.getByLabel("Box caption").fill("a fox asleep on a mossy stone");
+    await page.getByLabel("Character").check();
+    await expect(page.locator('[data-box="1"]')).toBeVisible();
+  });
+  await shot(page, group, "Layout, a text box", "A second box made a text box: the words to render, and how they look.", async () => {
+    await drag([0.05, 0.05], [0.95, 0.25]);
+    await page.getByRole("radio", { name: "Text" }).click();
+    await page.getByLabel("Box text").fill("SLEEPING FOX");
+    await page.getByLabel("Box caption").fill("tall cream serif capitals across the top");
+    await page.getByLabel("Add a colour").click();
+    await expect(page.locator('[data-box="2"]')).toContainText("SLEEPING FOX");
+  });
+  await shot(page, group, "Layout, wide size", "16:9: the canvas takes the new shape, and the boxes keep their places.", async () => {
+    await page.getByRole("button", { name: "16:9", exact: true }).click();
+    await page.locator('[data-param="boxes"]').scrollIntoViewIfNeeded();
+  });
+  await shot(page, group, "Layout, Poster template", "The bundled Poster template: the official example's six boxes.", async () => {
     await page.locator(".workflow-card").click();
     await page.locator(".popover .template-option").filter({ hasText: "Poster" }).click();
     await expect(page.locator(".from-template")).toContainText("Poster");
-    await page.locator('[data-param="layout"]').scrollIntoViewIfNeeded();
+    await expect(page.locator('[data-box="6"]')).toBeVisible();
+    await page.locator('[data-param="boxes"]').scrollIntoViewIfNeeded();
   });
+  await shot(page, group, "Layout job's details", "The Poster run: its layout listed box by box, in the model's order.", async () => {
+    await page.getByRole("button", { name: "Generate", exact: true }).click();
+    const tile = page.locator(".tile").filter({ hasText: "Dark fantasy" }).first();
+    await expect(tile).toBeVisible({ timeout: 30_000 });
+    await tile.locator(".surface").click();
+    await expect(page.locator(".layout-boxes")).toBeVisible();
+    await page.locator(".layout-boxes").scrollIntoViewIfNeeded();
+  });
+  await closePopovers(page);
+  await connected(page, "/generate");
   await panel(
     /^MOSS-Image \(edit\)/,
     "Edit",

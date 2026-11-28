@@ -15,7 +15,8 @@ export type ParamType =
   | "image"
   | "mask"
   | "video"
-  | "audio";
+  | "audio"
+  | "boxes";
 
 export interface LoraChain {
   model_from: string;
@@ -72,8 +73,22 @@ export interface Param {
     | string[]
     | { w: string; h: string }
     | { chain: LoraChain }
-    | { switch: BoolSwitch };
+    | { switch: BoolSwitch }
+    | { elements: string; characters?: string };
   of?: string;
+  /** For `boxes`: the `size` param whose shape the canvas takes (§4.3.1). */
+  size?: string;
+}
+
+/** One box of a `boxes` param (§4.3.1). */
+export interface LayoutBox {
+  type: "obj" | "text";
+  /** `[top, left, bottom, right]` on a 0–1000 grid over the picture. */
+  bbox: [number, number, number, number];
+  desc: string;
+  text?: string;
+  color_palette?: string[];
+  character?: boolean;
 }
 
 export interface Manifest {
