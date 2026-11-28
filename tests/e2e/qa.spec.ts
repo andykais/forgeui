@@ -578,6 +578,67 @@ test("Frame interpolation", async ({ page }) => {
   });
 });
 
+test("MOSS-Image", async ({ page }) => {
+  watchConsole(page);
+  const group = "MOSS-Image";
+  await connected(page, "/generate");
+
+  /** One workflow's panel as it opens, then with Advanced open at its end. */
+  const panel = async (name: RegExp, label: string, note: string, advanced: string) => {
+    await shot(page, group, label, note, () => pickWorkflow(page, name));
+    await shot(page, group, `${label}, advanced`, advanced, async () => {
+      // Advanced opens by itself when a param in it needs attention (a
+      // LoRA file the fake library does not have), so only open it if shut.
+      const head = page.getByRole("button", { name: /^Advanced/ });
+      if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
+      await scrollToBottom(page);
+    });
+  };
+
+  await panel(
+    /^MOSS-Image prompt/,
+    "Text to image",
+    "Prompt, the enhancer switch (on by default), a real negative, model and size.",
+    "Sampling, skip-layer guidance, the loaders; Enhancer length shows while enhance is on.",
+  );
+  await panel(
+    /^MOSS-Image \(layout\)/,
+    "Layout",
+    "Prompt, the boxes as JSON, which boxes are characters.",
+    "The same sampling set as text to image, no enhancer.",
+  );
+  await shot(page, group, "Layout, Poster template", "The bundled Poster template: the official example's boxes.", async () => {
+    await page.locator(".workflow-card").click();
+    await page.locator(".popover .template-option").filter({ hasText: "Poster" }).click();
+    await expect(page.locator(".from-template")).toContainText("Poster");
+    await page.locator('[data-param="layout"]').scrollIntoViewIfNeeded();
+  });
+  await panel(
+    /^MOSS-Image \(edit\)/,
+    "Edit",
+    "A picture and an instruction; the edit LoRA does the rest.",
+    "Megapixels, sampling, the edit LoRA and its strength, the loaders.",
+  );
+  await panel(
+    /^MOSS-Image \(depth control\)/,
+    "Depth control",
+    "A photo whose depth is kept, the prompt, control strength and how long it holds.",
+    "Megapixels, sampling, shift, the control LoRA, the loaders.",
+  );
+  await panel(
+    /^MOSS-Image \(img2img\)/,
+    "img2img",
+    "The family img2img shape: image, creativity, scale, prompt, negative.",
+    "The upscale-model path and the sampling set.",
+  );
+  await panel(
+    /^MOSS-Image \(inpaint\)/,
+    "Inpaint",
+    "Image, prompt, negative, creativity, and the Mask section.",
+    "The sampling set and the loaders.",
+  );
+});
+
 test("ComfyUI, Telemetry, Settings", async ({ page }) => {
   watchConsole(page);
   // Loaded directly rather than through the rail: a bare /comfy is the app's
