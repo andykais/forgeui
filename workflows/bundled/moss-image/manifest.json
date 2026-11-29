@@ -4,7 +4,7 @@
   "family": "moss-image",
   "kind": "image",
   "category": null,
-  "description": "Text-to-image with MOSS-Image: 25 steps of er_sde at cfg 2.5, a Qwen3.5 encoder, skip-layer guidance on. With \"Enhance the prompt\" on, the same Qwen3.5 rewrites a short prompt into the long caption the model was trained on. The Base checkpoint is a pick of Model.",
+  "description": "Text-to-image with MOSS-Image: 25 steps of er_sde at cfg 2.5, a Qwen3.5 encoder, skip-layer guidance on. MOSS-Image is trained on long, descriptive captions, so write one; or tick \"Enhance the prompt\" and the same Qwen3.5 expands a short prompt into one first, which adds most of a minute. The Base checkpoint is a pick of Model.",
   "params": [
     {
       "key": "prompt",
@@ -16,9 +16,9 @@
     {
       "key": "enhance",
       "label": "Enhance the prompt",
-      "description": "Rewrite the prompt into a full English caption with the workflow's own Qwen3.5 encoder before encoding it. MOSS-Image is trained on long captions; turn it off when the prompt already is one.",
+      "description": "Expand a short prompt into the long caption MOSS-Image was trained on, with the workflow's own Qwen3.5 encoder, before encoding it. Slow: the encoder writes several hundred words a token at a time, most of a minute on a fast GPU. Leave it off when the prompt is already a full caption, as an agent's will be.",
       "type": "bool",
-      "default": true,
+      "default": false,
       "bind": {
         "switch": {
           "input": "8.text",

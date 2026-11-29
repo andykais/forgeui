@@ -122,9 +122,12 @@ read. None of them has been run here.
   file, so Base is a pick of `model`; its official settings are 50 steps, cfg 3,
   euler.
 - **The prompt enhancer** is `TextGenerateV2` with the template's own system
-  prompt, behind a `switch` bind as on Krea 2, and on by default as in the
-  template. The template's optional reference image for the enhancer is left
-  out: MOSS-Image itself cannot see it.
+  prompt, behind a `switch` bind as on Krea 2. It is **off** by default, where
+  the template has it on: the encoder writes a caption of several hundred words
+  a token at a time, which was 57 of an 80-second run on the first GPU it met,
+  and an agent driving `forge mcp` already writes long captions. The template's
+  optional reference image for the enhancer is left out: MOSS-Image itself
+  cannot see it.
 - **Layout is drawn, with the `boxes` param** (DESIGN §4.3.1): a canvas shaped
   like Size, a box per thing, each an object or a text with a caption.
   `CreateBoundingBoxes` reads the boxes on its `bboxes` input as element JSON,
