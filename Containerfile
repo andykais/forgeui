@@ -25,15 +25,19 @@ FROM ${CUDA_IMAGE}
 
 # Pinned to the ComfyUI version this repo is verified against
 # (docs/HARDWARE-CHECKLIST.md); override with --build-arg to try another.
-ARG COMFY_VERSION=v0.34.0
+ARG COMFY_VERSION=v0.46.4
 ARG COMFY_HOME=/opt/ComfyUI
 
 # The speech workflows (breeze-tts-clone, breeze-tts-design) are the first in
 # this repo that cannot run on stock ComfyUI. A commit rather than a branch:
 # a custom node pack that moves under you is the likeliest source of "it
 # worked last week" (docs/DESIGN-AUDIO.md §6).
+#
+# The pin moves with COMFY_VERSION: v1.4.8 is the first release whose cast
+# shims carry `_combined_linear`, which ComfyUI's dynamic-VRAM cast path reads
+# unguarded from v0.45.0 on — an older pack fails every generation on a GPU.
 ARG BREEZE_NODES_REPO=https://github.com/Saganaki22/ComfyUI-Breeze-TTS-2.git
-ARG BREEZE_NODES_COMMIT=3461ca6011b7e833147b2e7edb779da7a08c6259
+ARG BREEZE_NODES_COMMIT=0a7f8db7990439d417f8d04f1629785aa35dd120
 
 # Nothing in this image fetches model weights at run time. The bundled
 # speech workflows ask their loader not to (`download_if_missing: false`) and
@@ -67,6 +71,8 @@ RUN git clone --depth 1 --branch "${COMFY_VERSION}" \
 
 # CUDA 12.8 wheels (Blackwell/sm_120, i.e. RTX 50-series support) ahead of
 # ComfyUI's unpinned torch requirement, so pip never substitutes a CPU build.
+# ComfyUI itself no longer needs torchaudio (v0.38+); it stays because the
+# Breeze pack imports it to resample reference audio.
 RUN "${COMFY_HOME}/venv/bin/pip" install --no-cache-dir --upgrade pip && \
     "${COMFY_HOME}/venv/bin/pip" install --no-cache-dir \
       --index-url https://download.pytorch.org/whl/cu128 \

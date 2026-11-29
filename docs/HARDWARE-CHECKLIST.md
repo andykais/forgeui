@@ -62,7 +62,8 @@ assumptions that looked least safe: `execution_cached` really does list the
 cached node ids, and a `SaveImage` pointed outside the output directory
 really does fail at execution rather than at queue time.
 
-Verified against **ComfyUI v0.34.0**, python 3.12, torch CPU, on Linux.
+Verified against **ComfyUI v0.46.4** (frontend 1.59.6), python 3.13, torch 2.15 CPU,
+on Linux. Earlier: v0.34.0, python 3.12.
 
 ## What is still not covered
 

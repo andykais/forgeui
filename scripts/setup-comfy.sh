@@ -9,7 +9,7 @@
 # Re-running is safe: each step is skipped when its result is already there.
 set -euo pipefail
 
-COMFY_VERSION="${FORGEUI_COMFY_VERSION:-v0.34.0}"
+COMFY_VERSION="${FORGEUI_COMFY_VERSION:-v0.46.4}"
 COMFY_HOME="${FORGEUI_COMFY_HOME:-$HOME/.forgeui-comfy}"
 COMFY_DIR="$COMFY_HOME/ComfyUI"
 VENV_DIR="$COMFY_HOME/venv"
