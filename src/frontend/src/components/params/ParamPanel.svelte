@@ -594,6 +594,7 @@
             ? ((values[param.size] as [number, number]) ?? [1, 1])
             : [1, 1]}
           onchange={(boxes) => onchange(param.key, boxes)}
+          onkeydown={onPromptKeydown}
         />
       {:else if param.type === "video"}
         <VideoParam

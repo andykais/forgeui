@@ -29,9 +29,14 @@
     /** The size param's `[width, height]`, for the canvas's shape. */
     aspect: [number, number];
     onchange: (boxes: LayoutBox[]) => void;
+    /**
+     * The prompt's own keys, for the box's text fields: Enter generates,
+     * Shift+Enter is a new line (§11.2).
+     */
+    onkeydown?: (event: KeyboardEvent) => void;
   }
 
-  let { param, value, aspect, onchange }: Props = $props();
+  let { param, value, aspect, onchange, onkeydown }: Props = $props();
 
   let canvas = $state<HTMLDivElement | null>(null);
   let selected = $state<number | null>(null);
@@ -293,6 +298,7 @@
             value={current.text ?? ""}
             placeholder="The words to render, exactly"
             aria-label="Box text"
+            {onkeydown}
             oninput={(event) =>
               update(index, { text: (event.currentTarget as HTMLTextAreaElement).value })}
           ></textarea>
@@ -307,6 +313,7 @@
             ? "How it looks: typeface, colour, what it is printed on"
             : "What is in this box"}
           aria-label="Box caption"
+          {onkeydown}
           oninput={(event) =>
             update(index, { desc: (event.currentTarget as HTMLTextAreaElement).value })}
         ></textarea>
