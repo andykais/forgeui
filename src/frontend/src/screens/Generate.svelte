@@ -23,6 +23,8 @@
   import Viewer from "../components/Viewer.svelte";
   import MediaTable from "../components/MediaTable.svelte";
   import MediaThumb from "../components/MediaThumb.svelte";
+  import WorkflowDialog from "../components/WorkflowDialog.svelte";
+  import WorkflowDropdown from "../components/WorkflowDropdown.svelte";
   import { toasts } from "../stores/toasts.svelte.ts";
 
   /**
@@ -31,6 +33,29 @@
    * keeps the panel and uses the same viewer layout as Gallery.
    */
   let pickerOpen = $state(false);
+  /**
+   * Which workflow picker to show while two designs are compared:
+   * `?picker=dialog` or `?picker=dropdown`; anything else is the popover.
+   */
+  const pickerDesign = $derived(router.current.query.get("picker"));
+  let dialogOpen = $state(false);
+  let panelElement = $state<HTMLElement | null>(null);
+  /** Outputs per workflow, fetched when a picker opens. */
+  let outputCounts = $state<Record<string, number>>({});
+
+  function loadPickerData() {
+    void app.refreshTemplates().catch(() => {});
+    void Promise.all(
+      app.workflows.map(async (workflow) => {
+        const count = await api.outputCount({ workflow: workflow.id }).catch(() => null);
+        return [workflow.id, count] as const;
+      }),
+    ).then((pairs) => {
+      outputCounts = Object.fromEntries(
+        pairs.filter((pair): pair is readonly [string, number] => pair[1] !== null),
+      );
+    });
+  }
   let filter = $state<"all" | "active" | "done">("all");
   let following = $state(true);
   let selectedId = $state<string | null>(null);
@@ -109,6 +134,7 @@
 
   function pick(id: string) {
     pickerOpen = false;
+    dialogOpen = false;
     setQuery({ workflow: id });
   }
 
@@ -131,6 +157,7 @@
   /** Choosing a template applies it: its workflow, filled as it says. */
   async function pickTemplate(template: Template) {
     pickerOpen = false;
+    dialogOpen = false;
     try {
       await panel.applyTemplate(template);
     } catch (cause) {
@@ -407,11 +434,35 @@
     still being filled from the last job for this workflow: values applied
     while a field is being edited would fight the edit.
   -->
-  <section class="panel scroll" data-panel-loading={panel.loading}>
+  <section
+    class="panel scroll"
+    data-panel-loading={panel.loading}
+    bind:this={panelElement}
+  >
+    {#if pickerDesign === "dropdown"}
+      <div class="dropdown-wrap">
+        <WorkflowDropdown
+          selected={selectedWorkflow}
+          templateName={panel.template && panel.template.workflow === selectedWorkflow?.id
+            ? panel.template.name
+            : null}
+          {outputCounts}
+          fill={panelElement}
+          onopen={loadPickerData}
+          onpick={(workflow) => pick(workflow.id)}
+          onpicktemplate={pickTemplate}
+        />
+      </div>
+    {:else}
     <div class="card-wrap">
       <button
         class="workflow-card"
         onclick={() => {
+          if (pickerDesign === "dialog") {
+            dialogOpen = true;
+            loadPickerData();
+            return;
+          }
           pickerOpen = !pickerOpen;
           // A template's thumbnail is the last thing it made, which may be
           // the run that just finished.
@@ -508,6 +559,15 @@
         {/each}
       </Popover>
     </div>
+    {/if}
+    <WorkflowDialog
+      open={dialogOpen}
+      selected={selectedWorkflow?.id ?? null}
+      {outputCounts}
+      onclose={() => (dialogOpen = false)}
+      onpick={(workflow) => pick(workflow.id)}
+      onpicktemplate={pickTemplate}
+    />
 
     {#if panel.manifest}
       <ParamPanel
@@ -799,6 +859,10 @@
   .card-wrap {
     position: relative;
     padding: 10px;
+  }
+
+  .dropdown-wrap {
+    padding: 10px 10px 2px;
   }
 
   .workflow-card {
