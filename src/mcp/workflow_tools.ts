@@ -79,7 +79,9 @@ const PARAMS_HELP =
   'for most types (e.g. "6.text", "3.seed"), {"w": "5.width", "h": ' +
   '"5.height"} for size, and for lora_list {"chain": {"model_from": ' +
   '"1.MODEL", "clip_from": "1.CLIP", "model_to": ["3.model"], ' +
-  '"clip_to": ["6.clip"]}}. Optional: label, description, required, ' +
+  '"clip_to": ["6.clip"]}}, and for boxes {"elements": "7.value", ' +
+  '"characters": "9.character_boxes"} (DESIGN §4.3.1). Optional: label, ' +
+  "description, required, " +
   "advanced, default, min, max, step, options (enum), section, when. " +
   "An input not bound to a param stays as the graph has it. Read a " +
   "bundled workflow with get_workflow_source for worked examples.";

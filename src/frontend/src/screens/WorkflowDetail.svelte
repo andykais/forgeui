@@ -95,6 +95,11 @@
         const bind = param.bind as { w: string; h: string };
         map.set(bind.w, param);
         map.set(bind.h, param);
+      } else if (param.type === "boxes") {
+        // One layout, two inputs (§4.3.1): both are spoken for.
+        const bind = param.bind as { elements: string; characters?: string };
+        map.set(bind.elements, param);
+        if (bind.characters) map.set(bind.characters, param);
       } else if (Array.isArray(param.bind)) {
         // One model pick, several loaders: each input is spoken for (§4.6).
         for (const bind of param.bind) map.set(bind, param);
@@ -109,11 +114,13 @@
     const bind =
       param.type === "size"
         ? (param.bind as { w: string }).w
-        : Array.isArray(param.bind)
-          ? (param.bind[0] ?? null)
-          : typeof param.bind === "string"
-            ? param.bind
-            : null;
+        : param.type === "boxes"
+          ? (param.bind as { elements: string }).elements
+          : Array.isArray(param.bind)
+            ? (param.bind[0] ?? null)
+            : typeof param.bind === "string"
+              ? param.bind
+              : null;
     if (!bind) return null;
     const [node, ...rest] = bind.split(".");
     return (
@@ -452,8 +459,8 @@
                   />
                 </td>
                 <td>
-                  {#if param.type === "lora_list"}
-                    <span class="mono">lora_list</span>
+                  {#if param.type === "lora_list" || param.type === "boxes"}
+                    <span class="mono">{param.type}</span>
                   {:else}
                     <select
                       class="mono"
@@ -483,6 +490,10 @@
                         )}
                       {/if}
                     {/if}
+                  {:else if param.type === "boxes"}
+                    {((param.default as unknown[]) ?? []).length} boxes
+                    {#if param.size}<span class="dim">· canvas follows {param.size}</span
+                      >{/if}
                   {:else if param.type === "seed"}
                     <span class="dim">-1 → random at submit</span>
                   {:else if param.type === "size"}

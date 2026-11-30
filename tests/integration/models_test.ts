@@ -706,6 +706,7 @@ Deno.test("families come back with model and workflow counts", async () => {
         "ltx",
         "ltx-2",
         "minimax-h3",
+        "moss-image",
         "qwen-image",
         "sd15",
         "sdxl",
@@ -735,6 +736,8 @@ Deno.test("families come back with model and workflow counts", async () => {
     assertEquals(byName.get("ltx-2")?.workflows, 2);
     // And the same pair on MiniMax H3.
     assertEquals(byName.get("minimax-h3")?.workflows, 2);
+    // MOSS-Image: the usual three, plus edit, depth control and layout.
+    assertEquals(byName.get("moss-image")?.workflows, 6);
   });
 });
 

@@ -1,0 +1,223 @@
+{
+  "id": "moss-image-img2img",
+  "name": "MOSS-Image (img2img)",
+  "family": "moss-image",
+  "kind": "image",
+  "category": "img2img",
+  "description": "Image to image with MOSS-Image: the image is scaled by Scale, then the last part of the model's own sampling schedule is re-run over it. Creativity is how much of that schedule to re-run — low keeps the picture and sharpens it, high redraws it. Upscale is a template on this workflow (scale 2, creativity 0.2).",
+  "params": [
+    {
+      "key": "image",
+      "label": "Image",
+      "type": "image",
+      "required": true,
+      "bind": "7.image"
+    },
+    {
+      "key": "creativity",
+      "label": "Creativity",
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "default": 0.5,
+      "description": "How much of the model's schedule to re-run, and so how far it may stray from the original. Around 0.2 keeps the picture and sharpens it, as an upscale wants; 0.5 reworks it; near 1 barely looks at it.",
+      "bind": "14.denoise"
+    },
+    {
+      "key": "scale",
+      "label": "Scale",
+      "type": "float",
+      "min": 1,
+      "max": 4,
+      "step": 0.25,
+      "default": 1,
+      "description": "How many times larger than the source: 1 keeps its size, 2 is an upscale.",
+      "bind": "8.scale_by"
+    },
+    {
+      "key": "prompt",
+      "label": "Prompt",
+      "type": "text",
+      "description": "What the picture is. MOSS-Image follows long, descriptive captions best.",
+      "bind": "5.text"
+    },
+    {
+      "key": "negative",
+      "label": "Negative prompt",
+      "type": "text",
+      "default": "nsfw, worst quality, bad anatomy, watermark, jpeg artifact",
+      "bind": "6.text"
+    },
+    {
+      "key": "seed",
+      "label": "Seed",
+      "type": "seed",
+      "default": -1,
+      "bind": "16.noise_seed"
+    },
+    {
+      "key": "loras",
+      "label": "LoRAs",
+      "type": "lora_list",
+      "filter": {
+        "family": "moss-image"
+      },
+      "bind": {
+        "chain": {
+          "model_from": "1.MODEL",
+          "clip_from": null,
+          "model_to": [
+            "4.model"
+          ],
+          "clip_to": null
+        }
+      }
+    },
+    {
+      "key": "use_upscale_model",
+      "label": "Use an upscale model",
+      "type": "bool",
+      "default": false,
+      "advanced": true,
+      "description": "Scale with a trained upscale model (ESRGAN and friends) instead of a pixel filter. It hands the sampler real edges to work from rather than a blur, so less of the result is invented.",
+      "bind": {
+        "switch": {
+          "input": "12.pixels",
+          "on": "11.IMAGE",
+          "off": "8.IMAGE"
+        }
+      }
+    },
+    {
+      "key": "upscale_model",
+      "label": "Upscale model",
+      "type": "model",
+      "filter": {
+        "class": "upscale"
+      },
+      "advanced": true,
+      "bind": "9.model_name",
+      "description": "Which upscale model to scale with. Pick one before turning \"Use an upscale model\" on; it needs a file in `upscale_models/`."
+    },
+    {
+      "key": "model_scale",
+      "label": "Model scale",
+      "type": "float",
+      "min": 0.1,
+      "max": 4,
+      "step": 0.05,
+      "default": 0.5,
+      "advanced": true,
+      "description": "An upscale model scales by the factor it was trained at, usually 4×. This brings that back to the Scale you asked for: 0.5 turns a 4× model into a 2× upscale.",
+      "bind": "11.scale_by"
+    },
+    {
+      "key": "steps",
+      "label": "Steps",
+      "type": "int",
+      "min": 1,
+      "max": 100,
+      "advanced": true,
+      "bind": "13.steps",
+      "description": "The model's full schedule, of which Creativity re-runs the tail."
+    },
+    {
+      "key": "cfg",
+      "label": "CFG",
+      "type": "float",
+      "min": 0,
+      "max": 20,
+      "step": 0.1,
+      "advanced": true,
+      "bind": "17.cfg"
+    },
+    {
+      "key": "sampler",
+      "label": "Sampler",
+      "type": "enum",
+      "options": [
+        "er_sde",
+        "euler",
+        "euler_ancestral",
+        "dpmpp_2m",
+        "dpmpp_sde",
+        "res_multistep"
+      ],
+      "advanced": true,
+      "bind": "15.sampler_name"
+    },
+    {
+      "key": "scheduler",
+      "label": "Scheduler",
+      "type": "enum",
+      "options": [
+        "simple",
+        "normal",
+        "karras",
+        "exponential",
+        "sgm_uniform",
+        "beta"
+      ],
+      "advanced": true,
+      "bind": "13.scheduler"
+    },
+    {
+      "key": "upscale_method",
+      "label": "Scaler",
+      "type": "enum",
+      "options": [
+        "nearest-exact",
+        "bilinear",
+        "area",
+        "bicubic",
+        "lanczos"
+      ],
+      "advanced": true,
+      "bind": "8.upscale_method"
+    },
+    {
+      "key": "slg_end",
+      "label": "Skip-layer guidance",
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "advanced": true,
+      "description": "How far into sampling skip-layer guidance (layer 22, the official setting) stays on. 0 turns it off.",
+      "bind": "4.end_percent"
+    },
+    {
+      "key": "clip",
+      "label": "Text encoder",
+      "type": "text_encoder",
+      "advanced": true,
+      "bind": "2.clip_name"
+    },
+    {
+      "key": "vae",
+      "label": "VAE",
+      "type": "vae",
+      "advanced": true,
+      "bind": "3.vae_name"
+    },
+    {
+      "key": "model",
+      "label": "Model",
+      "type": "model",
+      "description": "SFT is the tuned checkpoint the templates use; Base is the raw one (official settings: 50 steps, cfg 3, euler).",
+      "filter": {
+        "class": "diffusion",
+        "family": "moss-image"
+      },
+      "advanced": true,
+      "bind": "1.unet_name"
+    }
+  ],
+  "outputs": [
+    {
+      "node": "20",
+      "kind": "image"
+    }
+  ]
+}

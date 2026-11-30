@@ -1,0 +1,168 @@
+{
+  "id": "moss-image-layout",
+  "name": "MOSS-Image (layout)",
+  "family": "moss-image",
+  "kind": "image",
+  "category": null,
+  "description": "Text-to-image with MOSS-Image, where boxes say what goes where: draw them on the canvas, caption each, and a text box renders its words verbatim. The bundled \"Poster\" template is the official example. No prompt enhancer: it would rewrite the layout away.",
+  "params": [
+    {
+      "key": "prompt",
+      "label": "Prompt",
+      "type": "text",
+      "required": true,
+      "description": "The whole picture. The boxes add detail on top of it.",
+      "bind": "9.prompt"
+    },
+    {
+      "key": "boxes",
+      "label": "Layout",
+      "type": "boxes",
+      "size": "size",
+      "description": "Draw a box for each thing to place, background first. A text box renders its words verbatim; tick Character on a person or creature. No boxes is a plain text-to-image.",
+      "bind": {
+        "elements": "7.value",
+        "characters": "9.character_boxes"
+      }
+    },
+    {
+      "key": "negative",
+      "label": "Negative prompt",
+      "type": "text",
+      "default": "nsfw, worst quality, bad anatomy, watermark, jpeg artifact",
+      "bind": "11.text"
+    },
+    {
+      "key": "size",
+      "label": "Size",
+      "type": "size",
+      "default": [
+        1024,
+        1024
+      ],
+      "step": 16,
+      "description": "1 to 2 megapixels is where MOSS-Image is trained; it holds up from about 0.25 to 4.",
+      "bind": {
+        "w": "5.value",
+        "h": "6.value"
+      }
+    },
+    {
+      "key": "seed",
+      "label": "Seed",
+      "type": "seed",
+      "default": -1,
+      "bind": "13.seed"
+    },
+    {
+      "key": "loras",
+      "label": "LoRAs",
+      "type": "lora_list",
+      "filter": {
+        "family": "moss-image"
+      },
+      "bind": {
+        "chain": {
+          "model_from": "1.MODEL",
+          "clip_from": null,
+          "model_to": [
+            "4.model"
+          ],
+          "clip_to": null
+        }
+      }
+    },
+    {
+      "key": "steps",
+      "label": "Steps",
+      "type": "int",
+      "min": 1,
+      "max": 100,
+      "advanced": true,
+      "bind": "13.steps"
+    },
+    {
+      "key": "cfg",
+      "label": "CFG",
+      "type": "float",
+      "min": 0,
+      "max": 20,
+      "step": 0.1,
+      "advanced": true,
+      "bind": "13.cfg"
+    },
+    {
+      "key": "sampler",
+      "label": "Sampler",
+      "type": "enum",
+      "options": [
+        "er_sde",
+        "euler",
+        "euler_ancestral",
+        "dpmpp_2m",
+        "dpmpp_sde",
+        "res_multistep"
+      ],
+      "advanced": true,
+      "bind": "13.sampler_name"
+    },
+    {
+      "key": "scheduler",
+      "label": "Scheduler",
+      "type": "enum",
+      "options": [
+        "simple",
+        "normal",
+        "karras",
+        "exponential",
+        "sgm_uniform",
+        "beta"
+      ],
+      "advanced": true,
+      "bind": "13.scheduler"
+    },
+    {
+      "key": "slg_end",
+      "label": "Skip-layer guidance",
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "advanced": true,
+      "description": "How far into sampling skip-layer guidance (layer 22, the official setting) stays on. 0 turns it off.",
+      "bind": "4.end_percent"
+    },
+    {
+      "key": "clip",
+      "label": "Text encoder",
+      "type": "text_encoder",
+      "advanced": true,
+      "bind": "2.clip_name"
+    },
+    {
+      "key": "vae",
+      "label": "VAE",
+      "type": "vae",
+      "advanced": true,
+      "bind": "3.vae_name"
+    },
+    {
+      "key": "model",
+      "label": "Model",
+      "type": "model",
+      "description": "SFT is the tuned checkpoint the templates use; Base is the raw one (official settings: 50 steps, cfg 3, euler).",
+      "filter": {
+        "class": "diffusion",
+        "family": "moss-image"
+      },
+      "advanced": true,
+      "bind": "1.unet_name"
+    }
+  ],
+  "outputs": [
+    {
+      "node": "15",
+      "kind": "image"
+    }
+  ]
+}

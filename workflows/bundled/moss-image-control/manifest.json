@@ -1,0 +1,184 @@
+{
+  "id": "moss-image-control",
+  "name": "MOSS-Image (depth control)",
+  "family": "moss-image",
+  "kind": "image",
+  "category": null,
+  "description": "A new picture that keeps a photo's geometry: MoGe 3 estimates its depth, and MOSS-Image's control LoRA follows it while the prompt sets the subject, style and scene. Needs the MoGe 3 model in geometry_estimation/.",
+  "params": [
+    {
+      "key": "image",
+      "label": "Photo",
+      "type": "image",
+      "required": true,
+      "description": "Whose shapes and depth to keep. The result has its proportions, at about one megapixel.",
+      "bind": "10.image"
+    },
+    {
+      "key": "prompt",
+      "label": "Prompt",
+      "type": "text",
+      "required": true,
+      "bind": "8.text"
+    },
+    {
+      "key": "negative",
+      "label": "Negative prompt",
+      "type": "text",
+      "default": "nsfw, worst quality, bad anatomy, watermark, jpeg artifact",
+      "bind": "9.text"
+    },
+    {
+      "key": "strength",
+      "label": "Control strength",
+      "type": "float",
+      "min": 0,
+      "max": 2,
+      "step": 0.05,
+      "description": "How hard the depth map holds the shapes. 1 is what the LoRA was trained at.",
+      "bind": "16.strength"
+    },
+    {
+      "key": "control_end",
+      "label": "Control until",
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "description": "How far into sampling the depth map is followed. Ending early keeps the layout and lets the last steps loosen the shapes.",
+      "bind": "16.end_percent"
+    },
+    {
+      "key": "seed",
+      "label": "Seed",
+      "type": "seed",
+      "default": -1,
+      "bind": "20.noise_seed"
+    },
+    {
+      "key": "loras",
+      "label": "LoRAs",
+      "type": "lora_list",
+      "filter": {
+        "family": "moss-image"
+      },
+      "bind": {
+        "chain": {
+          "model_from": "2.MODEL",
+          "clip_from": null,
+          "model_to": [
+            "3.model"
+          ],
+          "clip_to": null
+        }
+      }
+    },
+    {
+      "key": "megapixels",
+      "label": "Megapixels",
+      "type": "float",
+      "min": 0.25,
+      "max": 4,
+      "step": 0.25,
+      "advanced": true,
+      "bind": "11.megapixels"
+    },
+    {
+      "key": "steps",
+      "label": "Steps",
+      "type": "int",
+      "min": 1,
+      "max": 100,
+      "advanced": true,
+      "bind": "19.steps"
+    },
+    {
+      "key": "cfg",
+      "label": "CFG",
+      "type": "float",
+      "min": 0,
+      "max": 20,
+      "step": 0.1,
+      "advanced": true,
+      "bind": "20.cfg"
+    },
+    {
+      "key": "scheduler",
+      "label": "Scheduler",
+      "type": "enum",
+      "options": [
+        "simple",
+        "normal",
+        "karras",
+        "exponential",
+        "sgm_uniform",
+        "beta"
+      ],
+      "advanced": true,
+      "bind": "19.scheduler"
+    },
+    {
+      "key": "shift",
+      "label": "Shift",
+      "type": "float",
+      "min": 0,
+      "max": 20,
+      "step": 0.1,
+      "advanced": true,
+      "bind": "4.shift"
+    },
+    {
+      "key": "control_lora",
+      "label": "Control LoRA",
+      "type": "model",
+      "filter": {
+        "class": "lora"
+      },
+      "advanced": true,
+      "bind": "2.lora_name"
+    },
+    {
+      "key": "slg_end",
+      "label": "Skip-layer guidance",
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "advanced": true,
+      "description": "How far into sampling skip-layer guidance (layer 24 here, as in the template) stays on. 0 turns it off.",
+      "bind": "5.end_percent"
+    },
+    {
+      "key": "clip",
+      "label": "Text encoder",
+      "type": "text_encoder",
+      "advanced": true,
+      "bind": "6.clip_name"
+    },
+    {
+      "key": "vae",
+      "label": "VAE",
+      "type": "vae",
+      "advanced": true,
+      "bind": "7.vae_name"
+    },
+    {
+      "key": "model",
+      "label": "Model",
+      "type": "model",
+      "description": "SFT is the tuned checkpoint the templates use; Base is the raw one (official settings: 50 steps, cfg 3, euler).",
+      "filter": {
+        "class": "diffusion",
+        "family": "moss-image"
+      },
+      "advanced": true,
+      "bind": "1.unet_name"
+    }
+  ],
+  "outputs": [
+    {
+      "node": "22",
+      "kind": "image"
+    }
+  ]
+}

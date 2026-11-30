@@ -137,6 +137,7 @@ const BASE_MODEL_FAMILIES: [RegExp, string][] = [
   [/^ltxv?\s*2/i, "ltx-2"],
   [/^ltx/i, "ltx"],
   [/^minimax\s*h3/i, "minimax-h3"],
+  [/^moss[\s-]?image/i, "moss-image"],
   [/^z[\s-]?image/i, "z-image"],
   [/^wan/i, "wan2"],
   [/^qwen/i, "qwen-image"],

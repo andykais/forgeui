@@ -15,7 +15,15 @@
   import ImageParam from "./ImageParam.svelte";
   import VideoParam from "./VideoParam.svelte";
   import MaskParam from "./MaskParam.svelte";
-  import type { LoraRow, Manifest, ModelEntry, Param, Template } from "../../types.ts";
+  import BoxesParam from "./BoxesParam.svelte";
+  import type {
+    LayoutBox,
+    LoraRow,
+    Manifest,
+    ModelEntry,
+    Param,
+    Template,
+  } from "../../types.ts";
   import { applicableParams } from "../../lib/applies.ts";
   import { groupParams } from "../../lib/sections.ts";
 
@@ -577,6 +585,16 @@
           value={(values[param.key] as string) ?? ""}
           onchange={(filename) => onchange(param.key, filename)}
           onattach={(media) => onaudio?.(param.key, media)}
+        />
+      {:else if param.type === "boxes"}
+        <BoxesParam
+          {param}
+          value={(values[param.key] as LayoutBox[]) ?? []}
+          aspect={param.size
+            ? ((values[param.size] as [number, number]) ?? [1, 1])
+            : [1, 1]}
+          onchange={(boxes) => onchange(param.key, boxes)}
+          onkeydown={onPromptKeydown}
         />
       {:else if param.type === "video"}
         <VideoParam

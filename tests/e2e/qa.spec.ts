@@ -578,6 +578,111 @@ test("Frame interpolation", async ({ page }) => {
   });
 });
 
+test("MOSS-Image", async ({ page }) => {
+  watchConsole(page);
+  const group = "MOSS-Image";
+  await connected(page, "/generate");
+
+  /** One workflow's panel as it opens, then with Advanced open at its end. */
+  const panel = async (name: RegExp, label: string, note: string, advanced: string) => {
+    await shot(page, group, label, note, () => pickWorkflow(page, name));
+    await shot(page, group, `${label}, advanced`, advanced, async () => {
+      // Advanced opens by itself when a param in it needs attention (a
+      // LoRA file the fake library does not have), so only open it if shut.
+      const head = page.getByRole("button", { name: /^Advanced/ });
+      if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
+      await scrollToBottom(page);
+    });
+  };
+
+  await panel(
+    /^MOSS-Image prompt/,
+    "Text to image",
+    "Prompt, the enhancer switch (on by default), a real negative, model and size.",
+    "Sampling, skip-layer guidance, the loaders; Enhancer length shows while enhance is on.",
+  );
+  await panel(
+    /^MOSS-Image \(layout\)/,
+    "Layout",
+    "Prompt and the layout canvas, shaped like Size; empty, it says how to start.",
+    "The same sampling set as text to image, no enhancer.",
+  );
+  const canvas = page.locator("[data-boxes-canvas]");
+  /** Drag across the canvas between two points given as fractions of it. */
+  const drag = async (from: [number, number], to: [number, number]) => {
+    const box = (await canvas.boundingBox())!;
+    await page.mouse.move(box.x + box.width * from[0], box.y + box.height * from[1]);
+    await page.mouse.down();
+    for (let i = 1; i <= 8; i++) {
+      await page.mouse.move(
+        box.x + box.width * (from[0] + (to[0] - from[0]) * (i / 8)),
+        box.y + box.height * (from[1] + (to[1] - from[1]) * (i / 8)),
+      );
+    }
+    await page.mouse.up();
+  };
+  await shot(page, group, "Layout, a box drawn", "Dragged on the canvas: box 1, selected, its fields underneath.", async () => {
+    await page.locator('[data-param="boxes"]').scrollIntoViewIfNeeded();
+    await drag([0.15, 0.3], [0.85, 0.95]);
+    await page.getByLabel("Box caption").fill("a fox asleep on a mossy stone");
+    await page.getByLabel("Character").check();
+    await expect(page.locator('[data-box="1"]')).toBeVisible();
+  });
+  await shot(page, group, "Layout, a text box", "A second box made a text box: the words to render, and how they look.", async () => {
+    await drag([0.05, 0.05], [0.95, 0.25]);
+    await page.getByRole("radio", { name: "Text" }).click();
+    await page.getByLabel("Box text").fill("SLEEPING FOX");
+    await page.getByLabel("Box caption").fill("tall cream serif capitals across the top");
+    await page.getByLabel("Add a colour").click();
+    await expect(page.locator('[data-box="2"]')).toContainText("SLEEPING FOX");
+  });
+  await shot(page, group, "Layout, wide size", "16:9: the canvas takes the new shape, and the boxes keep their places.", async () => {
+    await page.getByRole("button", { name: "16:9", exact: true }).click();
+    await page.locator('[data-param="boxes"]').scrollIntoViewIfNeeded();
+  });
+  await shot(page, group, "Layout, Poster template", "The bundled Poster template: the official example's six boxes.", async () => {
+    await page.locator(".workflow-card").click();
+    await page.locator(".popover .template-option").filter({ hasText: "Poster" }).click();
+    await expect(page.locator(".from-template")).toContainText("Poster");
+    await expect(page.locator('[data-box="6"]')).toBeVisible();
+    await page.locator('[data-param="boxes"]').scrollIntoViewIfNeeded();
+  });
+  await shot(page, group, "Layout job's details", "The Poster run: its layout listed box by box, in the model's order.", async () => {
+    await page.getByRole("button", { name: "Generate", exact: true }).click();
+    const tile = page.locator(".tile").filter({ hasText: "Dark fantasy" }).first();
+    await expect(tile).toBeVisible({ timeout: 30_000 });
+    await tile.locator(".surface").click();
+    await expect(page.locator(".layout-boxes")).toBeVisible();
+    await page.locator(".layout-boxes").scrollIntoViewIfNeeded();
+  });
+  await closePopovers(page);
+  await connected(page, "/generate");
+  await panel(
+    /^MOSS-Image \(edit\)/,
+    "Edit",
+    "A picture and an instruction; the edit LoRA does the rest.",
+    "Megapixels, sampling, the edit LoRA and its strength, the loaders.",
+  );
+  await panel(
+    /^MOSS-Image \(depth control\)/,
+    "Depth control",
+    "A photo whose depth is kept, the prompt, control strength and how long it holds.",
+    "Megapixels, sampling, shift, the control LoRA, the loaders.",
+  );
+  await panel(
+    /^MOSS-Image \(img2img\)/,
+    "img2img",
+    "The family img2img shape: image, creativity, scale, prompt, negative.",
+    "The upscale-model path and the sampling set.",
+  );
+  await panel(
+    /^MOSS-Image \(inpaint\)/,
+    "Inpaint",
+    "Image, prompt, negative, creativity, and the Mask section.",
+    "The sampling set and the loaders.",
+  );
+});
+
 test("ComfyUI, Telemetry, Settings", async ({ page }) => {
   watchConsole(page);
   // Loaded directly rather than through the rail: a bare /comfy is the app's

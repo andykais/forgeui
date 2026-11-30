@@ -126,6 +126,13 @@ export function describeValue(
   }
   if (Array.isArray(value)) {
     if (value.length === 0) return "none";
+    // A drawn layout (§4.3.1) is counted, not listed: its captions are long.
+    if (
+      param?.type === "boxes" ||
+      value.every((entry) => entry && typeof entry === "object" && "bbox" in entry)
+    ) {
+      return value.length === 1 ? "1 box" : `${value.length} boxes`;
+    }
     return (value as LoraRow[])
       .map((row) => {
         const title =

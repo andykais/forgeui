@@ -1323,6 +1323,13 @@ function supplyHint(param: ManifestParam): string | undefined {
       `to split it, strength_model and strength_clip override either half. ` +
       `Nothing else goes in a row; [] for none.`;
   }
+  if (param.type === "boxes") {
+    return `a list of boxes, background first: {type: "obj" | "text", ` +
+      `bbox: [top, left, bottom, right] on a 0-1000 grid over the picture, ` +
+      `desc: the caption, text: the words to render (text boxes), ` +
+      `character: true to label an object box a character, color_palette: ` +
+      `up to five "#rrggbb" (optional)}. [] for a plain prompt.`;
+  }
   if (param.type === "seed") {
     return `-1 rolls a new seed each run (get_output shows the one used); ` +
       `a number repeats a result exactly, all else equal`;

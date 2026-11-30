@@ -3377,9 +3377,15 @@
           "FLOAT",
           { "default": 1.73, "min": 0.0, "max": 100.0, "step": 0.01 }
         ]
+      },
+      "optional": {
+        "sampling": [
+          ["flow", "img_to_img_velocity"],
+          { "default": "flow", "advanced": true }
+        ]
       }
     },
-    "input_order": { "required": ["model", "shift"] },
+    "input_order": { "required": ["model", "shift"], "optional": ["sampling"] },
     "is_input_list": false,
     "output": ["MODEL"],
     "output_is_list": [false],
@@ -5288,5 +5294,1013 @@
     "output_node": false,
     "has_intermediate_output": false,
     "search_aliases": []
+  },
+  "CreateBoundingBoxes": {
+    "input": {
+      "required": {
+        "width": [
+          "INT",
+          { "default": 1024, "min": 64, "max": 16384, "step": 16 }
+        ],
+        "height": [
+          "INT",
+          { "default": 1024, "min": 64, "max": 16384, "step": 16 }
+        ],
+        "editor_state": ["BOUNDING_BOXES", { "socketless": false }]
+      },
+      "optional": {
+        "background": ["IMAGE", {}],
+        "bboxes": ["BOUNDING_BOX,ARRAY,STRING", {}],
+        "last_incoming": ["BOUNDING_BOXES", {}]
+      }
+    },
+    "input_order": {
+      "required": ["width", "height", "editor_state"],
+      "optional": ["background", "bboxes", "last_incoming"]
+    },
+    "is_input_list": false,
+    "output": ["IMAGE", "BOUNDING_BOX", "ARRAY"],
+    "output_is_list": [false, false, false],
+    "output_name": ["preview", "bboxes", "elements"],
+    "output_tooltips": [null, null, null],
+    "output_matchtypes": null,
+    "name": "CreateBoundingBoxes",
+    "display_name": null,
+    "description": "",
+    "python_module": "comfy_extras.nodes_bounding_boxes",
+    "category": "utilities",
+    "output_node": true,
+    "deprecated": false,
+    "experimental": true,
+    "dev_only": false,
+    "api_node": false,
+    "price_badge": null,
+    "search_aliases": null,
+    "essentials_category": null,
+    "has_intermediate_output": false
+  },
+  "LoadMoGeModel": {
+    "input": {
+      "required": {
+        "model_name": ["COMBO", { "multiselect": false, "options": [] }]
+      }
+    },
+    "input_order": {
+      "required": ["model_name"]
+    },
+    "is_input_list": false,
+    "output": ["MOGE_MODEL"],
+    "output_is_list": [false],
+    "output_name": ["MOGE_MODEL"],
+    "output_tooltips": [null],
+    "output_matchtypes": null,
+    "name": "LoadMoGeModel",
+    "display_name": null,
+    "description": "",
+    "python_module": "comfy_extras.nodes_moge",
+    "category": "loaders",
+    "output_node": false,
+    "deprecated": false,
+    "experimental": true,
+    "dev_only": false,
+    "api_node": false,
+    "price_badge": null,
+    "search_aliases": null,
+    "essentials_category": null,
+    "has_intermediate_output": false
+  },
+  "MOSSImageControl": {
+    "input": {
+      "required": {
+        "positive": ["CONDITIONING", {}],
+        "negative": ["CONDITIONING", {}],
+        "vae": ["VAE", {}],
+        "strength": [
+          "FLOAT",
+          { "default": 1.0, "min": 0.0, "max": 10.0, "step": 0.01 }
+        ],
+        "start_percent": [
+          "FLOAT",
+          { "default": 0.0, "min": 0.0, "max": 1.0, "step": 0.001 }
+        ],
+        "end_percent": [
+          "FLOAT",
+          { "default": 1.0, "min": 0.0, "max": 1.0, "step": 0.001 }
+        ]
+      },
+      "optional": {
+        "color_map": ["IMAGE", {}],
+        "depth_map": ["IMAGE", {}]
+      }
+    },
+    "input_order": {
+      "required": [
+        "positive",
+        "negative",
+        "vae",
+        "strength",
+        "start_percent",
+        "end_percent"
+      ],
+      "optional": ["color_map", "depth_map"]
+    },
+    "is_input_list": false,
+    "output": ["CONDITIONING", "CONDITIONING"],
+    "output_is_list": [false, false],
+    "output_name": ["positive", "negative"],
+    "output_tooltips": [null, null],
+    "output_matchtypes": null,
+    "name": "MOSSImageControl",
+    "display_name": null,
+    "description": "",
+    "python_module": "comfy_extras.nodes_moss_image",
+    "category": "model/conditioning/moss_image",
+    "output_node": false,
+    "deprecated": false,
+    "experimental": true,
+    "dev_only": false,
+    "api_node": false,
+    "price_badge": null,
+    "search_aliases": null,
+    "essentials_category": null,
+    "has_intermediate_output": false
+  },
+  "MOSSImageLayoutPrompt": {
+    "input": {
+      "required": {
+        "prompt": ["STRING", { "multiline": true, "dynamicPrompts": true }],
+        "element": ["ARRAY", {}],
+        "width": [
+          "INT",
+          { "default": 1024, "min": 16, "max": 16384, "step": 16 }
+        ],
+        "height": [
+          "INT",
+          { "default": 1024, "min": 16, "max": 16384, "step": 16 }
+        ],
+        "character_boxes": ["STRING", { "default": "" }]
+      }
+    },
+    "input_order": {
+      "required": ["prompt", "element", "width", "height", "character_boxes"]
+    },
+    "is_input_list": false,
+    "output": ["STRING"],
+    "output_is_list": [false],
+    "output_name": ["prompt"],
+    "output_tooltips": [null],
+    "output_matchtypes": null,
+    "name": "MOSSImageLayoutPrompt",
+    "display_name": null,
+    "description": "",
+    "python_module": "comfy_extras.nodes_moss_image",
+    "category": "model/conditioning/moss_image",
+    "output_node": false,
+    "deprecated": false,
+    "experimental": true,
+    "dev_only": false,
+    "api_node": false,
+    "price_badge": null,
+    "search_aliases": null,
+    "essentials_category": null,
+    "has_intermediate_output": false
+  },
+  "MoGeInference": {
+    "input": {
+      "required": {
+        "moge_model": ["MOGE_MODEL", {}],
+        "image": ["IMAGE", {}],
+        "resolution_level": ["INT", { "default": 9, "min": 0, "max": 9 }],
+        "fov_x_degrees": [
+          "FLOAT",
+          {
+            "default": 0.0,
+            "min": 0.0,
+            "max": 170.0,
+            "step": 0.1,
+            "advanced": true
+          }
+        ],
+        "batch_size": ["INT", { "default": 4, "min": 1, "max": 64 }],
+        "force_projection": ["BOOLEAN", { "default": true, "advanced": true }],
+        "apply_mask": ["BOOLEAN", { "default": true, "advanced": true }],
+        "refine_steps": [
+          "INT",
+          { "default": 3, "min": 0, "max": 8, "advanced": true }
+        ]
+      }
+    },
+    "input_order": {
+      "required": [
+        "moge_model",
+        "image",
+        "resolution_level",
+        "fov_x_degrees",
+        "batch_size",
+        "force_projection",
+        "apply_mask",
+        "refine_steps"
+      ]
+    },
+    "is_input_list": false,
+    "output": ["MOGE_GEOMETRY"],
+    "output_is_list": [false],
+    "output_name": ["moge_geometry"],
+    "output_tooltips": [null],
+    "output_matchtypes": null,
+    "name": "MoGeInference",
+    "display_name": null,
+    "description": "",
+    "python_module": "comfy_extras.nodes_moge",
+    "category": "image/geometry",
+    "output_node": false,
+    "deprecated": false,
+    "experimental": true,
+    "dev_only": false,
+    "api_node": false,
+    "price_badge": null,
+    "search_aliases": null,
+    "essentials_category": null,
+    "has_intermediate_output": false
+  },
+  "MoGeRender": {
+    "input": {
+      "required": {
+        "moge_geometry": ["MOGE_GEOMETRY", {}],
+        "output": [
+          "COMBO",
+          {
+            "multiselect": false,
+            "options": [
+              "depth",
+              "depth_colored",
+              "normal_opengl",
+              "normal_directx",
+              "mask"
+            ],
+            "default": "depth"
+          }
+        ]
+      }
+    },
+    "input_order": {
+      "required": ["moge_geometry", "output"]
+    },
+    "is_input_list": false,
+    "output": ["IMAGE"],
+    "output_is_list": [false],
+    "output_name": ["IMAGE"],
+    "output_tooltips": [null],
+    "output_matchtypes": null,
+    "name": "MoGeRender",
+    "display_name": null,
+    "description": "",
+    "python_module": "comfy_extras.nodes_moge",
+    "category": "image/geometry",
+    "output_node": false,
+    "deprecated": false,
+    "experimental": true,
+    "dev_only": false,
+    "api_node": false,
+    "price_badge": null,
+    "search_aliases": null,
+    "essentials_category": null,
+    "has_intermediate_output": false
+  },
+  "SamplerCustom": {
+    "input": {
+      "required": {
+        "model": ["MODEL", {}],
+        "add_noise": ["BOOLEAN", { "default": true, "advanced": true }],
+        "noise_seed": [
+          "INT",
+          {
+            "default": 0,
+            "min": 0,
+            "max": 18446744073709551615,
+            "control_after_generate": true
+          }
+        ],
+        "cfg": [
+          "FLOAT",
+          {
+            "default": 8.0,
+            "min": 0.0,
+            "max": 100.0,
+            "step": 0.1,
+            "round": 0.01
+          }
+        ],
+        "positive": ["CONDITIONING", {}],
+        "negative": ["CONDITIONING", {}],
+        "sampler": ["SAMPLER", {}],
+        "sigmas": ["SIGMAS", {}],
+        "latent_image": ["LATENT", {}]
+      }
+    },
+    "input_order": {
+      "required": [
+        "model",
+        "add_noise",
+        "noise_seed",
+        "cfg",
+        "positive",
+        "negative",
+        "sampler",
+        "sigmas",
+        "latent_image"
+      ]
+    },
+    "is_input_list": false,
+    "output": ["LATENT", "LATENT"],
+    "output_is_list": [false, false],
+    "output_name": ["output", "denoised_output"],
+    "output_tooltips": [null, null],
+    "output_matchtypes": null,
+    "name": "SamplerCustom",
+    "display_name": null,
+    "description": "",
+    "python_module": "comfy_extras.nodes_custom_sampler",
+    "category": "sampling/custom_sampling",
+    "output_node": false,
+    "deprecated": false,
+    "experimental": true,
+    "dev_only": false,
+    "api_node": false,
+    "price_badge": null,
+    "search_aliases": null,
+    "essentials_category": null,
+    "has_intermediate_output": false
+  },
+  "SamplerER_SDE": {
+    "input": {
+      "required": {
+        "solver_type": [
+          "COMBO",
+          {
+            "multiselect": false,
+            "options": ["ER-SDE", "Reverse-time SDE", "ODE"]
+          }
+        ],
+        "max_stage": [
+          "INT",
+          { "default": 3, "min": 1, "max": 3, "advanced": true }
+        ],
+        "eta": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "min": 0.0,
+            "max": 10.0,
+            "step": 0.01,
+            "round": false,
+            "advanced": true
+          }
+        ],
+        "s_noise": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "min": 0.0,
+            "max": 100.0,
+            "step": 0.01,
+            "round": false,
+            "advanced": true
+          }
+        ]
+      }
+    },
+    "input_order": {
+      "required": ["solver_type", "max_stage", "eta", "s_noise"]
+    },
+    "is_input_list": false,
+    "output": ["SAMPLER"],
+    "output_is_list": [false],
+    "output_name": ["SAMPLER"],
+    "output_tooltips": [null],
+    "output_matchtypes": null,
+    "name": "SamplerER_SDE",
+    "display_name": null,
+    "description": "",
+    "python_module": "comfy_extras.nodes_custom_sampler",
+    "category": "sampling/custom_sampling/samplers",
+    "output_node": false,
+    "deprecated": false,
+    "experimental": true,
+    "dev_only": false,
+    "api_node": false,
+    "price_badge": null,
+    "search_aliases": null,
+    "essentials_category": null,
+    "has_intermediate_output": false
+  },
+  "SkipLayerGuidanceDiTSimple": {
+    "input": {
+      "required": {
+        "model": ["MODEL", {}],
+        "double_layers": ["STRING", { "default": "7, 8, 9", "advanced": true }],
+        "single_layers": ["STRING", { "default": "7, 8, 9", "advanced": true }],
+        "start_percent": [
+          "FLOAT",
+          {
+            "default": 0.0,
+            "min": 0.0,
+            "max": 1.0,
+            "step": 0.001,
+            "advanced": true
+          }
+        ],
+        "end_percent": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "min": 0.0,
+            "max": 1.0,
+            "step": 0.001,
+            "advanced": true
+          }
+        ]
+      }
+    },
+    "input_order": {
+      "required": [
+        "model",
+        "double_layers",
+        "single_layers",
+        "start_percent",
+        "end_percent"
+      ]
+    },
+    "is_input_list": false,
+    "output": ["MODEL"],
+    "output_is_list": [false],
+    "output_name": ["MODEL"],
+    "output_tooltips": [null],
+    "output_matchtypes": null,
+    "name": "SkipLayerGuidanceDiTSimple",
+    "display_name": null,
+    "description": "",
+    "python_module": "comfy_extras.nodes_slg",
+    "category": "advanced/guidance",
+    "output_node": false,
+    "deprecated": false,
+    "experimental": true,
+    "dev_only": false,
+    "api_node": false,
+    "price_badge": null,
+    "search_aliases": null,
+    "essentials_category": null,
+    "has_intermediate_output": false
+  },
+  "TemporalScoreRescaling": {
+    "input": {
+      "required": {
+        "model": ["MODEL", {}],
+        "tsr_k": [
+          "FLOAT",
+          { "default": 0.95, "min": 0.01, "max": 100.0, "step": 0.001 }
+        ],
+        "tsr_sigma": [
+          "FLOAT",
+          { "default": 1.0, "min": 0.01, "max": 100.0, "step": 0.001 }
+        ]
+      }
+    },
+    "input_order": {
+      "required": ["model", "tsr_k", "tsr_sigma"]
+    },
+    "is_input_list": false,
+    "output": ["MODEL"],
+    "output_is_list": [false],
+    "output_name": ["MODEL"],
+    "output_tooltips": [null],
+    "output_matchtypes": null,
+    "name": "TemporalScoreRescaling",
+    "display_name": null,
+    "description": "",
+    "python_module": "comfy_extras.nodes_eps",
+    "category": "model_patches/unet",
+    "output_node": false,
+    "deprecated": false,
+    "experimental": true,
+    "dev_only": false,
+    "api_node": false,
+    "price_badge": null,
+    "search_aliases": null,
+    "essentials_category": null,
+    "has_intermediate_output": false
+  },
+  "TextEncodeMOSSImageEdit": {
+    "input": {
+      "required": {
+        "clip": ["CLIP", {}],
+        "prompt": ["STRING", { "multiline": true, "dynamicPrompts": true }],
+        "edit_format": [
+          "COMBO",
+          {
+            "multiselect": false,
+            "options": [
+              "ai-toolkit",
+              "ai-toolkit (kv_cache off)",
+              "Moss-Image-Edit"
+            ]
+          }
+        ],
+        "images": [
+          "COMFY_AUTOGROW_V3",
+          {
+            "template": {
+              "input": { "required": { "image": ["IMAGE", {}] } },
+              "prefix": "image_",
+              "min": 1,
+              "max": 10
+            }
+          }
+        ],
+        "image_strength": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "min": 0.0,
+            "max": 100.0,
+            "step": 0.05,
+            "advanced": true
+          }
+        ]
+      },
+      "optional": {
+        "vae": ["VAE", {}]
+      }
+    },
+    "input_order": {
+      "required": ["clip", "prompt", "edit_format", "images", "image_strength"],
+      "optional": ["vae"]
+    },
+    "is_input_list": false,
+    "output": ["CONDITIONING"],
+    "output_is_list": [false],
+    "output_name": ["CONDITIONING"],
+    "output_tooltips": [null],
+    "output_matchtypes": null,
+    "name": "TextEncodeMOSSImageEdit",
+    "display_name": null,
+    "description": "",
+    "python_module": "comfy_extras.nodes_moss_image",
+    "category": "model/conditioning/moss_image",
+    "output_node": false,
+    "deprecated": false,
+    "experimental": true,
+    "dev_only": false,
+    "api_node": false,
+    "price_badge": null,
+    "search_aliases": null,
+    "essentials_category": null,
+    "has_intermediate_output": false
+  },
+  "TextGenerateV2": {
+    "input": {
+      "required": {
+        "clip": ["CLIP", {}],
+        "prompt": [
+          "STRING",
+          { "default": "", "multiline": true, "dynamicPrompts": true }
+        ],
+        "max_length": ["INT", { "default": 512, "min": 1, "max": 32768 }],
+        "sampling_mode": [
+          "COMFY_DYNAMICCOMBO_V3",
+          {
+            "display_name": "Sampling Mode",
+            "options": [
+              {
+                "key": "on",
+                "inputs": {
+                  "required": {
+                    "temperature": [
+                      "FLOAT",
+                      { "default": 0.7, "min": 0.01, "max": 2.0, "step": 1e-06 }
+                    ],
+                    "top_k": ["INT", { "default": 64, "min": 0, "max": 1000 }],
+                    "top_p": [
+                      "FLOAT",
+                      { "default": 0.95, "min": 0.0, "max": 1.0, "step": 0.01 }
+                    ],
+                    "min_p": [
+                      "FLOAT",
+                      { "default": 0.05, "min": 0.0, "max": 1.0, "step": 0.01 }
+                    ],
+                    "repetition_penalty": [
+                      "FLOAT",
+                      { "default": 1.05, "min": 0.0, "max": 5.0, "step": 0.01 }
+                    ],
+                    "presence_penalty": [
+                      "FLOAT",
+                      { "default": 0.0, "min": 0.0, "max": 5.0, "step": 0.01 }
+                    ],
+                    "seed": [
+                      "INT",
+                      { "default": 0, "min": 0, "max": 18446744073709551615 }
+                    ]
+                  }
+                }
+              },
+              { "key": "off", "inputs": { "required": {} } }
+            ]
+          }
+        ]
+      },
+      "optional": {
+        "images": [
+          "COMFY_AUTOGROW_V3",
+          {
+            "template": {
+              "input": { "required": { "image": ["IMAGE", {}] } },
+              "names": [
+                "image1",
+                "image2",
+                "image3",
+                "image4",
+                "image5",
+                "image6",
+                "image7",
+                "image8",
+                "image9",
+                "image10",
+                "image11",
+                "image12",
+                "image13",
+                "image14",
+                "image15",
+                "image16",
+                "image17",
+                "image18",
+                "image19",
+                "image20",
+                "image21",
+                "image22",
+                "image23",
+                "image24",
+                "image25",
+                "image26",
+                "image27",
+                "image28",
+                "image29",
+                "image30",
+                "image31",
+                "image32",
+                "image33",
+                "image34",
+                "image35",
+                "image36",
+                "image37",
+                "image38",
+                "image39",
+                "image40",
+                "image41",
+                "image42",
+                "image43",
+                "image44",
+                "image45",
+                "image46",
+                "image47",
+                "image48",
+                "image49",
+                "image50"
+              ],
+              "min": 0
+            }
+          }
+        ],
+        "videos": [
+          "COMFY_AUTOGROW_V3",
+          {
+            "template": {
+              "input": { "required": { "video": ["IMAGE", {}] } },
+              "names": [
+                "video1",
+                "video2",
+                "video3",
+                "video4",
+                "video5",
+                "video6",
+                "video7",
+                "video8",
+                "video9",
+                "video10",
+                "video11",
+                "video12",
+                "video13",
+                "video14",
+                "video15",
+                "video16",
+                "video17",
+                "video18",
+                "video19",
+                "video20",
+                "video21",
+                "video22",
+                "video23",
+                "video24",
+                "video25",
+                "video26",
+                "video27",
+                "video28",
+                "video29",
+                "video30",
+                "video31",
+                "video32",
+                "video33",
+                "video34",
+                "video35",
+                "video36",
+                "video37",
+                "video38",
+                "video39",
+                "video40",
+                "video41",
+                "video42",
+                "video43",
+                "video44",
+                "video45",
+                "video46",
+                "video47",
+                "video48",
+                "video49",
+                "video50",
+                "video51",
+                "video52",
+                "video53",
+                "video54",
+                "video55",
+                "video56",
+                "video57",
+                "video58",
+                "video59",
+                "video60",
+                "video61",
+                "video62",
+                "video63",
+                "video64",
+                "video65",
+                "video66",
+                "video67",
+                "video68",
+                "video69",
+                "video70",
+                "video71",
+                "video72",
+                "video73",
+                "video74",
+                "video75",
+                "video76",
+                "video77",
+                "video78",
+                "video79",
+                "video80",
+                "video81",
+                "video82",
+                "video83",
+                "video84",
+                "video85",
+                "video86",
+                "video87",
+                "video88",
+                "video89",
+                "video90",
+                "video91",
+                "video92",
+                "video93",
+                "video94",
+                "video95",
+                "video96",
+                "video97",
+                "video98",
+                "video99",
+                "video100"
+              ],
+              "min": 0
+            }
+          }
+        ],
+        "audios": [
+          "COMFY_AUTOGROW_V3",
+          {
+            "template": {
+              "input": { "required": { "audio": ["AUDIO", {}] } },
+              "names": [
+                "audio1",
+                "audio2",
+                "audio3",
+                "audio4",
+                "audio5",
+                "audio6",
+                "audio7",
+                "audio8",
+                "audio9",
+                "audio10",
+                "audio11",
+                "audio12",
+                "audio13",
+                "audio14",
+                "audio15",
+                "audio16",
+                "audio17",
+                "audio18",
+                "audio19",
+                "audio20",
+                "audio21",
+                "audio22",
+                "audio23",
+                "audio24",
+                "audio25",
+                "audio26",
+                "audio27",
+                "audio28",
+                "audio29",
+                "audio30",
+                "audio31",
+                "audio32",
+                "audio33",
+                "audio34",
+                "audio35",
+                "audio36",
+                "audio37",
+                "audio38",
+                "audio39",
+                "audio40",
+                "audio41",
+                "audio42",
+                "audio43",
+                "audio44",
+                "audio45",
+                "audio46",
+                "audio47",
+                "audio48",
+                "audio49",
+                "audio50",
+                "audio51",
+                "audio52",
+                "audio53",
+                "audio54",
+                "audio55",
+                "audio56",
+                "audio57",
+                "audio58",
+                "audio59",
+                "audio60",
+                "audio61",
+                "audio62",
+                "audio63",
+                "audio64",
+                "audio65",
+                "audio66",
+                "audio67",
+                "audio68",
+                "audio69",
+                "audio70",
+                "audio71",
+                "audio72",
+                "audio73",
+                "audio74",
+                "audio75",
+                "audio76",
+                "audio77",
+                "audio78",
+                "audio79",
+                "audio80",
+                "audio81",
+                "audio82",
+                "audio83",
+                "audio84",
+                "audio85",
+                "audio86",
+                "audio87",
+                "audio88",
+                "audio89",
+                "audio90",
+                "audio91",
+                "audio92",
+                "audio93",
+                "audio94",
+                "audio95",
+                "audio96",
+                "audio97",
+                "audio98",
+                "audio99",
+                "audio100"
+              ],
+              "min": 0
+            }
+          }
+        ],
+        "thinking": ["BOOLEAN", { "default": false }],
+        "use_default_template": [
+          "BOOLEAN",
+          { "default": true, "advanced": true }
+        ],
+        "mtp": [
+          "COMBO",
+          {
+            "multiselect": false,
+            "options": [
+              "auto",
+              "off",
+              "2",
+              "3",
+              "4",
+              "5",
+              "tree2s1",
+              "tree2s2",
+              "tree3s1",
+              "tree4s1m8"
+            ],
+            "default": "auto"
+          }
+        ],
+        "system_prompt": ["STRING", { "forceInput": true }]
+      }
+    },
+    "input_order": {
+      "required": ["clip", "prompt", "max_length", "sampling_mode"],
+      "optional": [
+        "images",
+        "videos",
+        "audios",
+        "thinking",
+        "use_default_template",
+        "mtp",
+        "system_prompt"
+      ]
+    },
+    "is_input_list": false,
+    "output": ["STRING", "STRING"],
+    "output_is_list": [false, false],
+    "output_name": ["generated_text", "thinking"],
+    "output_tooltips": [null, null],
+    "output_matchtypes": null,
+    "name": "TextGenerateV2",
+    "display_name": null,
+    "description": "",
+    "python_module": "comfy_extras.nodes_textgen",
+    "category": "textgen",
+    "output_node": false,
+    "deprecated": false,
+    "experimental": true,
+    "dev_only": false,
+    "api_node": false,
+    "price_badge": null,
+    "search_aliases": null,
+    "essentials_category": null,
+    "has_intermediate_output": false
+  },
+  "ImageScaleToTotalPixels": {
+    "input": {
+      "required": {
+        "image": ["IMAGE", {}],
+        "upscale_method": [
+          "COMBO",
+          {
+            "multiselect": false,
+            "options": [
+              "nearest-exact",
+              "bilinear",
+              "area",
+              "bicubic",
+              "lanczos"
+            ]
+          }
+        ],
+        "megapixels": [
+          "FLOAT",
+          { "default": 1.0, "min": 0.01, "max": 16.0, "step": 0.01 }
+        ],
+        "resolution_steps": [
+          "INT",
+          { "default": 1, "min": 1, "max": 256, "advanced": true }
+        ]
+      }
+    },
+    "input_order": {
+      "required": ["image", "upscale_method", "megapixels", "resolution_steps"]
+    },
+    "is_input_list": false,
+    "output": ["IMAGE"],
+    "output_is_list": [false],
+    "output_name": ["IMAGE"],
+    "output_tooltips": [null],
+    "output_matchtypes": null,
+    "name": "ImageScaleToTotalPixels",
+    "display_name": "Scale Image to Total Pixels",
+    "description": "",
+    "python_module": "comfy_extras.nodes_post_processing",
+    "category": "image/upscaling",
+    "output_node": false,
+    "deprecated": false,
+    "experimental": false,
+    "dev_only": false,
+    "api_node": false,
+    "price_badge": null,
+    "search_aliases": null,
+    "essentials_category": null,
+    "has_intermediate_output": false
   }
 }

@@ -215,6 +215,7 @@ Field notes:
 | `image` | file picker / drop / paste, thumbnail with the stored size | scalar (`LoadImage.image`), content-addressed (§9) |
 | `mask` | painted over the image its `of` names, in the mask editor (§10) | scalar (`LoadImageMask.image`, channel `red`), content-addressed (§9) |
 | `video` | file picker / drop, or a dragged video result; a player | scalar (`LoadVideo.file`), content-addressed (§9) |
+| `boxes` | boxes drawn on a canvas shaped like the `size` param its `size` names; each box an object or a text, with a caption (§4.3.1) | `{elements, characters?}`: the boxes as element JSON, and which are characters |
 
 **Where a param's value comes from**, first match wins:
 
@@ -310,6 +311,55 @@ Conditions that name a missing key, or that depend on themselves directly or
 round a ring, are refused at load — there is no value either could hold that
 would settle a ring, so the panel would be left guessing.
 
+#### 4.3.1 `boxes`: a layout drawn as boxes
+
+MOSS-Image's layout workflow places things by box: each box has a caption,
+and a text box also renders its words verbatim. ComfyUI draws them on a
+canvas in `CreateBoundingBoxes`; typing the same boxes as JSON coordinates
+is not a thing anybody should be asked to do, so `boxes` is a param type
+with its own editor rather than a text field.
+
+```json
+{ "key": "boxes", "label": "Layout", "type": "boxes", "size": "size",
+  "bind": { "elements": "7.value", "characters": "9.character_boxes" } }
+```
+
+**The value** is a list, background first and foreground last — the order
+the model reads them in:
+
+```json
+[{ "type": "obj", "bbox": [180, 140, 1000, 900], "desc": "a knight, kneeling", "character": true },
+ { "type": "text", "bbox": [55, 0, 380, 1000], "text": "MOSS", "desc": "huge cream serif capitals" }]
+```
+
+- `bbox` is `[top, left, bottom, right]` on a 0–1000 grid over the picture,
+  the convention `CreateBoundingBoxes` reads; integers, top above bottom
+  and left of right. A grid rather than pixels keeps a layout meaning the
+  same thing at another size.
+- `type` is `obj` or `text`; `desc` is the caption; `text` (text boxes
+  only) is the words to render; `color_palette` (optional) is up to five
+  `#rrggbb` colours; `character` (objects only) labels the box a character
+  rather than an object.
+- Nothing else goes in a box, and a box out of range is refused with what
+  it takes, like any other value (§4.3). A JSON string of the same list is
+  accepted, for an agent that serialised it.
+
+**The bind** writes two inputs. `elements` gets the list as the element
+JSON `CreateBoundingBoxes` takes on its `bboxes` input, without
+`character`; an empty list writes `""`. `characters`, optional, gets the
+1-based positions of the character boxes, `"1, 3"`, which is what
+`MOSSImageLayoutPrompt.character_boxes` reads. One param, so the numbers
+cannot drift from the boxes they name when one is reordered or deleted.
+
+**`size`**, optional, names the `size` param whose aspect the canvas takes;
+without one it is square. The grid is relative, so changing the size never
+moves a box.
+
+**The editor**: drag on empty canvas to draw a box, drag a box to move it,
+its corner to resize it; the selected box's fields sit under the canvas
+(type, caption, text, character, palette), with its place in the order and
+Delete. Boxes are numbered as the model counts them.
+
 ### 4.4 Graph rewrites
 
 #### `lora_list`
@@ -386,6 +436,12 @@ Initial set:
 | `ltx2-i2v` | ltx-2 | video | the official Comfy-Org LTX-2.3 image-to-video template, flattened out of its subgraph: image (required), prompt, negative, size, duration (seconds — the graph makes `duration * fps + 1` frames), fps, seed, loras, enhance; the models, the distilled LoRA and its strength, the latent upscaler, the sampler and the refine sigmas advanced. Two sampling passes either side of a spatial latent upsample, with an audio latent carried alongside, so it writes a video with sound. `model` binds three loaders at once (§4.4) |
 | `minimax-h3-i2v` | minimax-h3 | video | the official Comfy-Org MiniMax H3 image-to-video template, flattened out of its subgraph: image (required), prompt, size (step 32), duration (seconds at 24 fps, rounded up to the model's 17k + 5 frame grid), seed, loras, use_turbo; the model, text encoder, both VAEs, steps, the turbo LoRA, its strength and steps, and the sampler advanced. One pass, video and stereo audio generated together |
 | `minimax-h3-ia2v` | minimax-h3 | video | `minimax-h3-i2v` plus an audio take (required) and a start offset; `duration` follows the clip (§11.3). The trimmed clip is anchored at frame 0 by `MiniMaxH3AddGuide`, so the sampler keeps it and draws a picture to fit it |
+| `moss-image` | moss-image | image | the official Comfy-Org MOSS-Image text-to-image template, flattened out of its subgraph: prompt (required), enhance, negative, model, size (step 16), seed, loras; steps, cfg, sampler, scheduler, skip-layer guidance, clip, vae and enhancer length advanced. `enhance` is a `switch` bind: `TextGenerateV2` rewrites the prompt into a long caption with the template's own system prompt. Off by default, unlike the template: it is most of the run (57 of 80 s on the first GPU it met), and an agent driving `forge mcp` writes the long caption itself. SFT and Base are one workflow, two picks of `model` |
+| `moss-image-layout` | moss-image | image | the official layout (bounding-box) template: prompt (required), boxes, negative, size, seed, loras; the sampling set advanced. `boxes` is the `boxes` param (§4.3.1): drawn on a canvas shaped like `size`, written as element JSON into the `bboxes` input of `CreateBoundingBoxes` and as the character numbers into `MOSSImageLayoutPrompt`. The bundled **Poster** template is the official example. No enhancer: it rewrites the layout away |
+| `moss-image-edit` | moss-image | image | the official edit template: image and instruction (required), negative, seed, loras; megapixels, the sampling set, the edit LoRA and its strength, skip-layer guidance and the models advanced. The picture is scaled to about one megapixel and passed to `TextEncodeMOSSImageEdit` as a reference, for both prompts, as in the template |
+| `moss-image-control` | moss-image | image | the official color & depth control template, depth half: photo and prompt (required), negative, control strength, control end, seed, loras; megapixels, the sampling set, shift, the control LoRA and the models advanced. MoGe 3 estimates the photo's depth (`geometry_estimation/`). The template's painted color map is left out: there is no param type to paint one with |
+| `moss-image-img2img` | moss-image | image | `category: img2img`, the family shape (below) on MOSS-Image: its 25-step er_sde schedule at cfg 2.5 with a real negative and skip-layer guidance. Not from a template |
+| `moss-image-inpaint` | moss-image | image | the family inpaint shape on MOSS-Image, creativity 0.75. MOSS-Image has no inpainting model or mask conditioning; this is differential diffusion and a noise mask, as on Krea 2. Not from a template |
 | `anima` | anima | image | as above; family-filtered loras |
 | `frame-interpolate` | — | video | the first workflow that takes a video: video (required), multiplier (2–8), model. Core RIFE / FILM nodes (ComfyUI v0.20+); one number multiplies both the frames and the frame rate, so the length and the source's sound are kept. The model comes from the `interpolation` class, `frame_interpolation/`, which takes a raw RIFE `flownet.pkl` (4.25 and later) as well as safetensors |
 | `flux-klein` | flux2 | image | prompt, model, size, loras, seed, clip |

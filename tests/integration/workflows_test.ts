@@ -63,6 +63,12 @@ const BUNDLED = [
   ["ltx2-i2v", "LTX-2.3 Image to Video"],
   ["minimax-h3-ia2v", "MiniMax H3 Image + Audio to Video"],
   ["minimax-h3-i2v", "MiniMax H3 Image to Video"],
+  ["moss-image", "MOSS-Image"],
+  ["moss-image-control", "MOSS-Image (depth control)"],
+  ["moss-image-edit", "MOSS-Image (edit)"],
+  ["moss-image-img2img", "MOSS-Image (img2img)"],
+  ["moss-image-inpaint", "MOSS-Image (inpaint)"],
+  ["moss-image-layout", "MOSS-Image (layout)"],
   ["sd15", "Stable Diffusion 1.5"],
   ["sd15-img2img", "Stable Diffusion 1.5 (img2img)"],
   ["sd15-inpaint", "Stable Diffusion 1.5 (inpaint)"],
@@ -275,6 +281,7 @@ Deno.test("bundled manifests expose the surface DESIGN §4.6 specifies", async (
         "anima-inpaint",
         "z-image-inpaint",
         "flux-klein-inpaint",
+        "moss-image-inpaint",
       ]
     ) {
       const manifest = (await detail(app, id)).manifest!;
@@ -342,6 +349,14 @@ Deno.test("bundled manifests expose the surface DESIGN §4.6 specifies", async (
         // one pinned to a take.
         "minimax-h3",
         "minimax-h3",
+        // MOSS-Image has the usual three and three of its own, each from an
+        // official template: depth control, edit and layout.
+        "moss-image",
+        "moss-image",
+        "moss-image",
+        "moss-image",
+        "moss-image",
+        "moss-image",
         "sd15",
         "sd15",
         "sd15",

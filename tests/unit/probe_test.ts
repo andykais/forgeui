@@ -81,6 +81,22 @@ Deno.test("MiniMax H3 is read off its two patch projections", () => {
   assertEquals(detectFamily(header(["video_patch_proj.weight"])), null);
 });
 
+Deno.test("MOSS-Image is read off its shared modulation and fused feed-forward", () => {
+  assertEquals(
+    detectFamily(
+      header([
+        "shared_block_modulation.weight",
+        "layers.0.proj.ffn_up_gate.weight",
+      ]),
+    ),
+    "moss-image",
+  );
+  assertEquals(
+    detectFamily(header(["shared_block_modulation.weight"])),
+    null,
+  );
+});
+
 Deno.test("Z-Image is Lumina 2 at a wider hidden size", () => {
   const lumina = {
     "cap_embedder.1.weight": [3840, 2048],

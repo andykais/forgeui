@@ -815,6 +815,29 @@ describe("the panel header and the prompt", () => {
     expect(handlers.onsubmit).toHaveBeenCalledTimes(1);
   });
 
+  test("Enter in a layout box's text runs the workflow, Shift+Enter does not", async () => {
+    const { handlers } = mount(
+      [
+        {
+          key: "boxes",
+          label: "Layout",
+          type: "boxes",
+          bind: { elements: "7.value" },
+        },
+      ],
+      { boxes: [{ type: "text", bbox: [0, 0, 500, 500], desc: "", text: "" }] },
+    );
+    await fireEvent.click(screen.getByRole("option", { name: /1/ }));
+    for (const name of ["Box caption", "Box text"]) {
+      const field = screen.getByLabelText(name);
+      await fireEvent.keyDown(field, { key: "Enter", shiftKey: true });
+      expect(handlers.onsubmit).not.toHaveBeenCalled();
+    }
+    await fireEvent.keyDown(screen.getByLabelText("Box caption"), { key: "Enter" });
+    await fireEvent.keyDown(screen.getByLabelText("Box text"), { key: "Enter" });
+    expect(handlers.onsubmit).toHaveBeenCalledTimes(2);
+  });
+
   test("picking a model hands the caret to the prompt", async () => {
     mount(
       [

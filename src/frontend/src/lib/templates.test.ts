@@ -75,6 +75,9 @@ describe("a value in one line", () => {
   test("LoRAs by title, sizes by their numbers, seeds by what -1 means", () => {
     expect(describeValue(values.loras, undefined, loras)).toBe("Film grain 0.8");
     expect(describeValue([1024, 768])).toBe("1024 × 768");
+    expect(describeValue([{ type: "obj", bbox: [0, 0, 10, 10], desc: "" }])).toBe(
+      "1 box",
+    );
     expect(describeValue(-1, manifest.params[2])).toBe("random");
     const image = { key: "image", type: "image", bind: "6.image" } as const;
     expect(describeValue(`${"ab".repeat(32)}.png`, image)).toBe("image abababab…");

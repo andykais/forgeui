@@ -6,6 +6,7 @@ import type {
   SizeParam,
 } from "./types.ts";
 import { applicableParams } from "./visibility.ts";
+import { parseBoxes } from "./boxes.ts";
 
 export class ParamError extends Error {
   override readonly name = "ParamError";
@@ -203,6 +204,7 @@ function defaultValue(param: Param): unknown {
     case "vae":
       return param.default ?? "";
     case "lora_list":
+    case "boxes":
       return param.default ? structuredClone(param.default) : [];
     case "image":
     case "mask":
@@ -325,6 +327,13 @@ export function coerceParams(
       case "video":
       case "audio":
         values[param.key] = raw ?? null;
+        break;
+      case "boxes":
+        try {
+          values[param.key] = parseBoxes(raw);
+        } catch (error) {
+          throw new ParamError(param.key, (error as Error).message);
+        }
         break;
     }
   }

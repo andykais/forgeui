@@ -35,6 +35,10 @@ export type ApiLink = [string, number];
  * Qwen3-VL text encoder: nothing else here shares its latent or its
  * conditioning, so it is a family of one.
  *
+ * `moss-image` is OpenMOSS's MOSS-Image: its own DiT on a Qwen3.5 text
+ * encoder and the small Flux.2 VAE. Sharing the VAE does not make it a
+ * Flux.2: neither its weights nor its LoRAs load into the other.
+ *
  * Since the picker orders by family (§5), this is no longer decoration: it
  * is what tells a user which of their models a workflow can actually use.
  */
@@ -48,6 +52,7 @@ export const FAMILIES = [
   "ltx",
   "ltx-2",
   "minimax-h3",
+  "moss-image",
   "z-image",
   "wan2",
   "qwen-image",
@@ -75,6 +80,7 @@ export const PARAM_TYPES = [
   "mask",
   "video",
   "audio",
+  "boxes",
 ] as const;
 export type ParamType = typeof PARAM_TYPES[number];
 
@@ -299,7 +305,40 @@ export interface MediaParam extends ParamCommon {
   of?: string;
 }
 
+/** One box of a `boxes` param (§4.3.1), as the job and the sidecar hold it. */
+export interface LayoutBox {
+  type: "obj" | "text";
+  /** `[top, left, bottom, right]` on a 0–1000 grid over the picture. */
+  bbox: [number, number, number, number];
+  /** The caption. */
+  desc: string;
+  /** Text boxes: the words to render verbatim. */
+  text?: string;
+  /** Up to five `#rrggbb` colours. */
+  color_palette?: string[];
+  /** Objects: labelled a character rather than an object. */
+  character?: boolean;
+}
+
+/**
+ * A layout drawn as boxes (§4.3.1). One param writes two inputs, so the
+ * character numbers cannot drift from the boxes they name.
+ */
+export interface BoxesParam extends ParamCommon {
+  type: "boxes";
+  bind: {
+    /** Gets the element JSON `CreateBoundingBoxes` reads on `bboxes`. */
+    elements: string;
+    /** Gets `"1, 3"`: the 1-based positions of the character boxes. */
+    characters?: string;
+  };
+  /** The `size` param whose aspect the canvas takes. */
+  size?: string;
+  default?: LayoutBox[];
+}
+
 export type Param =
+  | BoxesParam
   | TextParam
   | NumberParam
   | BoolParam

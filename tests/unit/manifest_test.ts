@@ -255,7 +255,8 @@ Deno.test("workflow-level fields are checked", () => {
   assertThrows(
     () => validateManifest(manifest([], { family: "pony" }), { graph }),
     ManifestError,
-    "one of flux, flux2, krea2, chroma, sdxl, anima, ltx, ltx-2, minimax-h3, z-image, " +
+    "one of flux, flux2, krea2, chroma, sdxl, anima, ltx, ltx-2, minimax-h3, " +
+      "moss-image, z-image, " +
       "wan2, qwen-image, sd15",
   );
   assertThrows(
