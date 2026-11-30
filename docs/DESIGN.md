@@ -1880,6 +1880,18 @@ table toggle** — small tiles, large tiles, table — stored per screen.
   zone and Civitai URL field; "Set as thumbnail" on a sample's hover menu);
   filtered gallery beneath.
 
+**Downloads** (DESIGN-DOWNLOAD-QUEUE §5)
+- The queue `forge models --queue` works through, in the rail after Models.
+  One row per link: a drag grip and a move-to-top button, its status, the
+  latest run's time, why it failed (the failure kind and its reason), the
+  model it fetched (a link once the library has it), and its logs, one tab
+  per run.
+- Links go in a box at the bottom, one a line, with two buttons: **Add to
+  bottom** and **Add to top**. No keyboard binding. A link already queued is
+  named rather than added twice.
+- Finished rows are hidden until **show done** (`?all=1`). The page never
+  starts, stops or makes a download.
+
 **Workflows**
 - Table of workflows: a drag grip, thumb (most recent output), name (+ USER
   COPY badge),
@@ -2402,11 +2414,20 @@ GET  /api/system/status                 comfy state (starting|running|disconnect
 POST /api/system/comfy/restart          managed mode only
 GET  /api/system/comfy/log              tail of the child process log
 GET  /api/system/storage                counts + bytes for outputs, inputs, samples, app.db, telemetry.db
-GET  /ws                                job/progress/output events, system_status, hashing_progress, rescan_progress (JSON) + preview frames (binary, job-id-prefixed)
+GET  /ws                                job/progress/output events, system_status, hashing_progress, rescan_progress, downloads (JSON) + preview frames (binary, job-id-prefixed)
 GET  /api/telemetry/reports             the catalogue: id, title, the value's unit, and each filter with its options and counts
 GET  /api/telemetry/:report/series      the lines to draw: [{key, points:[{id, at, value}]}], oldest first, running totals already
                                         accumulated for a cumulative report; `truncated` when the cap bit
 GET  /api/telemetry/:report/entries     the table: keyset paginated on (at, id) newest first, each row carrying its raw `data`
+GET  /api/downloads                     the download queue (DESIGN-DOWNLOAD-QUEUE §5.1): {entries, counts}; each entry its url, order,
+                                        attempt, status (pending|running|succeeded|skipped|failed|interrupted), latest run, run
+                                        count, and model ({hash, name, imported}) once a run knew it. Pushed as `downloads` on /ws
+POST /api/downloads                     {urls: text or list, at: top|bottom} → {added, duplicates: [{url, id}], invalid}
+GET  /api/downloads/:id                 one entry, as in the list
+PATCH /api/downloads/:id                {top: true} | {before: id} | {after: id} to move; {requeue: true} to retry; 409 while running
+DELETE /api/downloads/:id               the entry and its runs; 409 while running
+GET  /api/downloads/:id/runs            its runs, newest first, as their run.json records them
+GET  /api/downloads/:id/runs/:run/log   ?from=<byte> → {text, size}: the log from an offset, to follow it as it grows
 POST /api/maintenance/reindex             → {sidecars, outputs, jobs_created, output_models, removed[], thumbnails_removed, errors[]}
 POST /api/maintenance/sweep-staging
 POST /api/maintenance/sweep-inputs      {dry_run: bool} → {count, bytes, files[]}; dry_run feeds the preview

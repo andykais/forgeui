@@ -1,8 +1,9 @@
 # Design — the download queue: a page for `forge models` runs
 
-**Status: proposal, not decided.** Revises DESIGN-MODEL-IMPORT §3.2 (what a
-second run does) and adds a folder beside the ones in its §5.1. Nothing here
-is built yet.
+**Status: decided and built.** Revises DESIGN-MODEL-IMPORT §3.2 (what a
+second run does) and adds a folder beside the ones in its §5.1. The open
+questions of the proposal were settled as §8 records; where this document and
+the code disagree, the code was built from §8.
 
 ## The problem
 
@@ -210,11 +211,18 @@ The part words are those `--overwrite` already takes: `metadata`, `samples`,
 `models`. `model` is accepted as a synonym for `models`. The place words
 (`fetched`, `imported`) keep their meaning.
 
-**Recorded failures.** Today a checksum in `fetched/failure/` is skipped like
-anything else. With "fill what is missing", nothing is present for a failure,
-so it would be tried again. The proposal: retry every kind except
-`not-found`, which stays skipped until `--overwrite` or **Retry**. This is
-open question 1.
+**Recorded failures.** A checksum in `fetched/failure/` used to be skipped
+like anything else. Now nothing is present for a failure, so it is tried
+again — every kind except `not-found`, which stays skipped until
+`--overwrite` (decided, §8). A batch the app refused (`imported/failure/`)
+also stays skipped until `--overwrite`: fetching the same batch again would
+be refused the same way.
+
+**The record ingest keeps** (`imported/success/<sha256>/model.json`) is what
+the count of samples is read from, so a later batch that brought only the
+missing samples must not wipe the earlier ones from it. Ingest merges: the
+new batch, plus the samples (by source URL) and files the earlier record
+listed and the new one does not.
 
 **One limit.** The CLI cannot open `app.db`, so it counts the samples recorded
 in the import folder, not the ones the app currently has. A sample deleted in
@@ -231,8 +239,8 @@ forge models --queue --download-model --download-samples --watch
 - Takes the first pending entry in `order`, claims it, and runs it exactly as
   `forge models --url <entry.url> <the same flags>` would. Then it takes the
   next one. **The flags come from the command line**, as they do in your loop
-  today, and each run records its command. (Per-entry flags are open
-  question 2.)
+  today, and each run records its command. Entries carry no flags of their
+  own (decided, §8).
 - Without `--watch` it exits when nothing is pending. With `--watch` it waits
   and polls the folder every few seconds for new entries.
 - Exit status is 0 when every run succeeded or was skipped, and 1 when any
@@ -241,6 +249,22 @@ forge models --queue --download-model --download-samples --watch
   claim keeps them off each other's entries.
 - `--url`, `--filename` and the rest still work alone, unchanged. A run that
   is not from the queue writes nothing in `queue/`.
+- Ctrl+C records the run in flight as failed with the kind `interrupted`
+  and exits 130, rather than leaving the page to notice the heartbeat stop.
+
+**Which entries** (added after the proposal):
+
+| Flag | Takes |
+|---|---|
+| *(none)* | `pending` and `interrupted` entries |
+| `--queue-filter-status <words>` | entries in these states — `pending`, `interrupted`, `failed`, `skipped`, `succeeded` — or failed with these kinds — `rate-limited`, `needs-login`, `paid`, `server-error`, `unreachable`, `download-failed`, `not-found`, `refused`, `interrupted`, `error`. Comma-separated or repeated; any case, `_` for `-`, so `--queue-filter-status=RATE_LIMITED` works |
+| `--queue-filter-url <regex>` | entries whose link matches, case-insensitively |
+| `--queue-limit <n>` | at most `n` runs, then exit |
+
+Filters combine: `--queue-filter-status=rate-limited --queue-limit=5` retries
+five rate-limited entries. A worker takes an entry at most once per attempt,
+so a filter that names failed entries does not retry one for ever; **Retry**
+on the page bumps the attempt, and a `--watch` worker picks it up.
 
 ## 5. The page
 
@@ -259,7 +283,7 @@ forge models --queue --download-model --download-samples --watch
 │ ┌───────────────────────────────────────────────────────────────────────┐  │
 │ │ paste links, one per line                                             │  │
 │ └───────────────────────────────────────────────────────────────────────┘  │
-│ Enter adds to the bottom · Ctrl+Enter adds to the top · Shift+Enter newline│
+│                                             [⤒ Add to top] [Add to bottom] │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -284,25 +308,19 @@ forge models --queue --download-model --download-samples --watch
   shows what is left to do. A finished row stays in the folder as history
   until you remove it.
 
-**The input** sits at the bottom of the page. It is a textarea that takes
-links, one per line.
+**The input** sits at the bottom of the page: a textarea that takes links,
+one a line, and **two buttons**, **Add to bottom** (the primary one) and
+**Add to top**. No keyboard binding: adding is not frequent enough to need
+one, and the two bindings `config.yaml` names stay the only ones (decided,
+§8). A line starting with `#` is ignored, so a pasted `queue.txt` with
+comments goes in as it is.
 
-- **Enter** adds them to the bottom of the queue. **Ctrl+Enter** adds them to
-  the top, in the order typed. **Shift+Enter** inserts a newline.
-- The hint under the box always shows both bindings. While Ctrl is held, the
-  submit button's label changes from "Add to bottom" to "Add to top", and a
-  marker appears at the top of the table where the links will go.
 - **Duplicates** are caught here, which closes gap 3. A link already in the
-  queue (compared after normalising: same host family, same model and version
-  ids, the same rule `wantedFromUrl` uses) is not added twice. The page says
-  "already queued: done 3 days ago" or "already queued: pending, #4", and
-  offers **Retry** or **Move to top** instead. Lines that are not links are
-  rejected one by one, and the rest are added.
-
-These are new keyboard bindings, and AGENTS.md allows only the two from
-`config.yaml` `keys`. They apply only inside the textarea, like Enter in any
-form, but they are an exception to that rule and need your sign-off. This is
-open question 3.
+  queue (compared after normalising: same Civitai version, Hugging Face file
+  or archive hash — the rule `wantedFromUrl` uses) is not added twice. The
+  page says "already queued: <link> (done 3d ago)", and Retry or Move to top
+  on that row does the rest. Lines that are not links are turned away one by
+  one and stay in the box; the rest are added.
 
 ### 5.1 API (DESIGN §12 additions)
 
@@ -315,10 +333,11 @@ open question 3.
 | `GET /api/downloads/:id/runs` | the entry's runs, newest first |
 | `GET /api/downloads/:id/runs/:run/log?from=<byte>` | the log, from a byte offset so a client can follow it |
 
-**Live updates.** The server watches `import/queue/` (`Deno.watchFs`, with a
-2 s poll as a fallback, since file watching does not see writes made from
-another machine on a network mount). It broadcasts `downloads.changed` on
-`/ws` with the same shape `GET` returns, per the websocket rule.
+**Live updates.** The server polls `import/queue/` every 2 s while a page is
+connected — file watching does not see writes made from another machine on a
+network mount, and the folder is small — and after each change it makes. It
+broadcasts `downloads` on `/ws` with the same shape `GET` returns, per the
+websocket rule, only when that shape has changed.
 
 When a run succeeds, the batch it wrote is ingested on the next rescan, as
 today. Nothing about ingest changes.
@@ -333,29 +352,37 @@ today. Nothing about ingest changes.
   `--download-samples`, fetches samples and nothing else. With the count met,
   it makes no request. `--overwrite=samples` fetches them again.
 - **Server**: every route through HTTP (AGENTS.md), duplicate detection, and a
-  `downloads.changed` broadcast when a fixture worker writes a `run.json`.
-- **UI**: a component test for Enter versus Ctrl+Enter, and shots in
-  `tests/e2e/qa.spec.ts` for empty, mixed states, an expanded log, a failure
-  reason, and the Ctrl-held "add to top" state.
+  `downloads` broadcast when a fixture worker writes a `run.json`.
+- **UI**: shots in `tests/e2e/qa.spec.ts` (seeded by
+  `tests/e2e/seed-downloads.ts`) for empty, every state at once, done rows,
+  an expanded log, and the report after Add to top with a duplicate and a
+  line that is not a link; and the page at half a screen.
 
 ## 7. What lands, in what order
 
 1. **Fill what is missing** (§3). It stands alone and fixes the samples case
    in your current loop with no other change.
-2. **The queue folder and `forge models --queue`** (§2, §4). Usable from the
-   terminal: write `entry.json` files by hand, or with a one-line import of
-   `queue.txt`.
+2. **The queue folder and `forge models --queue`** (§2, §4).
 3. **The routes and the page** (§5).
 
-## 8. Open questions
+## 8. Decisions
 
-1. **Recorded failures**: retry all kinds except `not-found` by default
-   (proposed), or keep skipping every failure until **Retry**?
-2. **Per-entry flags**: should an entry be able to carry its own
-   `--download-samples N` or `--overwrite`, overriding the worker's flags?
-   Proposed: not yet. The worker's flags apply to every entry, as in your
-   loop.
-3. **Keyboard bindings**: Enter and Ctrl+Enter inside the textarea are an
-   exception to "only the two bindings from `config.yaml`". Acceptable?
-4. **Importing `queue.txt`**: a one-time `forge models --queue-add <file>`, or
-   just paste the file into the page's box?
+The proposal's open questions, as settled:
+
+1. **Recorded failures** are retried by default, except `not-found`.
+2. **Per-entry flags**: none. The worker's flags apply to every entry.
+3. **Keyboard bindings**: none. Two buttons instead.
+4. **Importing `queue.txt`**: no command. Paste it into the box.
+5. *Added:* **`--queue-filter-status`, `--queue-filter-url` and
+   `--queue-limit`** narrow what a worker runs (§4).
+
+## 9. Where it lives
+
+| Piece | File |
+|---|---|
+| What a run still has to fetch | `src/cli/needs.ts` |
+| The queue folder, both sides | `src/downloads/queue.ts`, `src/downloads/order.ts` |
+| `forge models --queue` | `src/cli/queue.ts`, `src/cli.ts` |
+| The app's side and the routes | `src/downloads/service.ts`, `src/http/routes/downloads.ts` |
+| The page | `src/frontend/src/screens/Downloads.svelte` |
+| Tests | `tests/integration/download_queue_test.ts`, `downloads_test.ts`, `forge_models_test.ts`; `tests/unit/download_order_test.ts` |
