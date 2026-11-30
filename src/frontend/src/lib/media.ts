@@ -45,6 +45,38 @@ export function waveformUrl(url: string | null | undefined): string | null {
   return url.endsWith(WAVEFORM_SUFFIX) ? url : `${url}${WAVEFORM_SUFFIX}`;
 }
 
+/** The app's version, baked in at build time (`vite.config.ts`). */
+declare const __FORGEUI_VERSION__: string;
+
+/**
+ * The 500px WebP that stands in for an image or video in a grid (§3, §11.5).
+ *
+ * Derived from the media URL, as the waveform is, so no API shape has to
+ * carry a second path: `/api/media/outputs/…/01J-0.png` →
+ * `/api/thumbnails/outputs/…/01J-0.png?v=0.1.0`. The server draws one on the
+ * first request if completion or the boot backfill has not. The version is
+ * there for the browser's cache, which keeps a thumbnail for a year: a
+ * release is a new URL. Null for sound (its picture is the waveform) and for
+ * anything that is not one of the app's media URLs.
+ */
+const MEDIA_PREFIX = "/api/media/";
+const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp", ".gif"];
+
+export function thumbnailUrl(url: string | null | undefined): string | null {
+  if (!url || !url.startsWith(MEDIA_PREFIX)) return null;
+  const path = url.split(/[?#]/)[0] ?? "";
+  const dot = path.lastIndexOf(".");
+  if (dot < 0) return null;
+  const ext = path.slice(dot).toLowerCase();
+  if (!IMAGE_EXTENSIONS.includes(ext) && !VIDEO_EXTENSIONS.includes(ext)) {
+    return null;
+  }
+  const version = typeof __FORGEUI_VERSION__ === "string" ? __FORGEUI_VERSION__ : "dev";
+  return `/api/thumbnails/${path.slice(MEDIA_PREFIX.length)}?v=${encodeURIComponent(
+    version,
+  )}`;
+}
+
 /**
  * A video element shows nothing until it has decoded a frame, and
  * `preload="metadata"` alone often leaves a black plate. Seeking a fraction

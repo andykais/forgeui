@@ -759,6 +759,22 @@ export function listLiveOutputs(db: Database): OutputRow[] {
   ).values<OutputRecord>().map(toOutput);
 }
 
+/**
+ * The stored path of every live output and every sample: what the thumbnail
+ * backfill walks (§3). Newest first, so the pictures people are about to look
+ * at are drawn before the ones from last year.
+ */
+export function mediaPathsForThumbnails(db: Database): string[] {
+  return db.prepare(
+    `SELECT path FROM (
+       SELECT path, created_at FROM outputs
+        WHERE deleted_at IS NULL AND kind IN ('image', 'video')
+       UNION ALL
+       SELECT path, created_at FROM samples WHERE kind IN ('image', 'video')
+     ) ORDER BY created_at DESC`,
+  ).values<[string]>().map(([path]) => path);
+}
+
 export function allOutputIds(db: Database): string[] {
   return db.prepare(`SELECT id FROM outputs`).values<[string]>().map(([id]) =>
     id

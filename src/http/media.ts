@@ -7,6 +7,7 @@ import {
   StoredPathError,
 } from "../config/paths.ts";
 import { MAX_EDGE, MIN_EDGE, resizeMedia } from "../media/resize.ts";
+import { ensureThumbnail } from "../media/thumbnail.ts";
 
 /**
  * `GET /api/media/*` (§12) serves the three directories that hold media
@@ -166,6 +167,49 @@ export async function serveMedia(
 
   const file = await Deno.open(path, { read: true });
   headers.set("content-length", String(stat.size));
+  return new Response(file.readable, { headers });
+}
+
+/**
+ * `GET /api/thumbnails/*` (§12): the 500px WebP of an image or video, drawn
+ * on the spot if completion or the backfill has not drawn it yet.
+ *
+ * Cached for a year and marked immutable: the media under a stored path
+ * never changes, so neither does its thumbnail. The client puts the app's
+ * version in the query (`?v=0.1.0`), which the server ignores and the
+ * browser's cache does not — so a release that changes how thumbnails are
+ * drawn is a new URL rather than a stale picture.
+ *
+ * 404 when there is none to be had (sound, no ffmpeg, a file ffmpeg will not
+ * read), and that answer is not cached: the client falls back to the media
+ * itself, and a later request may well find a thumbnail.
+ */
+export async function serveThumbnail(
+  req: Request,
+  paths: DataPaths,
+  relative: string,
+): Promise<Response> {
+  // The same check `/api/media/*` makes, so the two routes accept exactly
+  // the same paths; the stored form is what thumbnails are keyed by.
+  resolveMediaPath(paths, relative);
+  const stored = normalize(
+    relative.split("/").map(decodeURIComponent).join("/"),
+  ).replaceAll("\\", "/");
+  const path = await ensureThumbnail(paths, stored);
+  if (path === null) {
+    return new Response("no thumbnail", {
+      status: 404,
+      headers: { "cache-control": "no-store" },
+    });
+  }
+  const stat = await Deno.stat(path);
+  const headers = new Headers({
+    "content-type": "image/webp",
+    "content-length": String(stat.size),
+    "cache-control": "private, max-age=31536000, immutable",
+  });
+  if (req.method === "HEAD") return new Response(null, { headers });
+  const file = await Deno.open(path, { read: true });
   return new Response(file.readable, { headers });
 }
 

@@ -1,5 +1,7 @@
 import type { Database } from "./db/sqlite.ts";
 import { backfillPixelHashes } from "./outputs/pixels.ts";
+import { backfillThumbnails } from "./media/thumbnail.ts";
+import { mediaPathsForThumbnails } from "./db/queries.ts";
 import {
   assertAbsoluteModelFolders,
   ConfigError,
@@ -206,6 +208,28 @@ async function startAppWith(
     }).catch((error) => {
       logError(
         `could not backfill the pixel hashes: ${
+          error instanceof Error ? error.message : error
+        }`,
+      );
+    });
+  }
+
+  // Images and videos from before thumbnails (§3): drawn once, newest first.
+  // A stat per file on later boots, and nothing at all to migrate in the
+  // database — the thumbnail is a cache keyed by the media's stored path.
+  if (!options.skipModels) {
+    backfillThumbnails(paths, mediaPathsForThumbnails(db)).then(
+      ({ drawn, failed }) => {
+        if (drawn > 0 || failed > 0) {
+          log(
+            `thumbnails: drew ${drawn}` +
+              (failed > 0 ? `, ${failed} could not be drawn` : ""),
+          );
+        }
+      },
+    ).catch((error) => {
+      logError(
+        `could not backfill the thumbnails: ${
           error instanceof Error ? error.message : error
         }`,
       );

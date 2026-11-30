@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inputMediaUrl, isVideoUrl, posterFrame } from "./media.ts";
+import { inputMediaUrl, isVideoUrl, posterFrame, thumbnailUrl } from "./media.ts";
 
 describe("isVideoUrl", () => {
   it("knows the video containers the app writes", () => {
@@ -44,9 +44,7 @@ describe("inputMediaUrl", () => {
 
   it("recognises a file in the input store and points at it", () => {
     expect(inputMediaUrl(`${sha}.png`)).toBe(`/api/media/inputs/aa/${sha}.png`);
-    expect(inputMediaUrl(`${sha}.jpeg`)).toBe(
-      `/api/media/inputs/aa/${sha}.jpeg`,
-    );
+    expect(inputMediaUrl(`${sha}.jpeg`)).toBe(`/api/media/inputs/aa/${sha}.jpeg`);
   });
 
   it("leaves every other param value alone", () => {
@@ -57,5 +55,23 @@ describe("inputMediaUrl", () => {
     expect(inputMediaUrl("abc.png")).toBeNull();
     expect(inputMediaUrl(42)).toBeNull();
     expect(inputMediaUrl(null)).toBeNull();
+  });
+});
+
+describe("thumbnailUrl", () => {
+  it("points pictures and clips at their WebP, with the version for the cache", () => {
+    expect(thumbnailUrl("/api/media/outputs/2026/09/13/01J-0.png")).toMatch(
+      /^\/api\/thumbnails\/outputs\/2026\/09\/13\/01J-0\.png\?v=.+$/,
+    );
+    expect(thumbnailUrl("/api/media/samples/abc/01J.mp4#t=0.1")).toMatch(
+      /^\/api\/thumbnails\/samples\/abc\/01J\.mp4\?v=/,
+    );
+  });
+
+  it("has none for sound or for anything that is not the app's media", () => {
+    expect(thumbnailUrl("/api/media/outputs/a.flac")).toBeNull();
+    expect(thumbnailUrl("/api/media/outputs/a.flac.waveform.png")).not.toBeNull();
+    expect(thumbnailUrl("https://example.com/a.png")).toBeNull();
+    expect(thumbnailUrl(null)).toBeNull();
   });
 });

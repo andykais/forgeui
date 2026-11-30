@@ -1,5 +1,6 @@
 import type { Database } from "../db/sqlite.ts";
 import { WAVEFORM_SUFFIX, waveformPathFor } from "../media/audio.ts";
+import { removeThumbnail } from "../media/thumbnail.ts";
 import { toneColour } from "../media/tone.ts";
 import { type DataPaths, diskPath } from "../config/paths.ts";
 import {
@@ -383,6 +384,7 @@ export class OutputStore {
     // Audio carries a drawn waveform beside it (§2.2); it is part of the
     // output, not a file of its own, so it goes at the same moment.
     await remove(waveformPathFor(media));
+    await removeThumbnail(this.#paths, row.path);
     // The sidecar belongs to the job, so it goes with the last of its outputs.
     if (countLiveOutputsForSidecar(this.#db, row.sidecar_path, row.id) === 0) {
       const others = outputsDeletedBefore(this.#db, Number.MAX_SAFE_INTEGER)

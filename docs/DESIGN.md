@@ -88,6 +88,10 @@ app to ComfyUI's lifecycle for no benefit.
     <file>.<ext>
     <file>.json             sidecar, same schema as outputs
   models-meta/<model_hash>/ thumbnails, civitai json, notes (§8.1)
+  thumbnails/               500px WebP of every image and video; a cache (§3.2)
+    outputs/YYYY/MM/DD/<jobid>-<n>.png.webp
+    samples/<model_hash>/<file>.<ext>.webp
+    inputs/<sha256[0:2]>/<sha256>.<ext>.webp   drawn on request only
   staging/                  ComfyUI writes here; app moves files out
   comfy-input/              ComfyUI reads inputs here; cache, swept on startup
 ```
@@ -109,6 +113,33 @@ no reindex is needed:
 - **Moving `<appdata>`** whole: start with the new `--data-dir`.
 - **Moving the outputs**: stop the app, move the folder, set `outputs.dir` to
   where it went, start the app.
+
+### 3.2 Thumbnails
+Every image and video is drawn in a grid by a **500px WebP** (longer side,
+never enlarged, alpha kept; a video's first frame), at
+`thumbnails/<stored path>.webp`. The extension is appended rather than
+replaced so `a.png` and `a.mp4` never share one. It is a cache, not a
+record: nothing in `app.db` or a sidecar names it, the path is derived from
+the media's stored path, and deleting the folder costs only the time to draw
+them again. It is keyed by the stored path, not the disk, so it lives under
+`<appdata>` even when `outputs.dir` moves the outputs, and moving them
+invalidates nothing. Sound has none — its picture is the waveform (§2.2 of
+DESIGN-AUDIO).
+
+- **Drawn** by ffmpeg at completion for every output; on first request
+  (`GET /api/thumbnails/*`) for anything that has none yet; and by a
+  background walk at boot over every live output and sample, newest first,
+  which is how media from before thumbnails gets one. The walk is a `stat`
+  per file once everything is drawn. At most two ffmpeg processes run at
+  once, across all three.
+- **Removed** with its media: when an output's undo window closes, and when
+  a sample is deleted.
+- **Cached for good** by the browser (`max-age=31536000, immutable`). The
+  client puts the app version in the query (`?v=0.1.0`), which the server
+  ignores, so a release that changes how thumbnails are drawn is a new URL
+  rather than a stale picture.
+- **Without ffmpeg** the route answers 404 (uncached) and the client draws
+  the media itself, as it did before thumbnails.
 
 ### 3.1 Configuration and first run
 Settings must be expressible before the app has ever run, so they do not live
@@ -1744,9 +1775,15 @@ table toggle** — small tiles, large tiles, table — stored per screen.
   goes through one component that picks `<video>` or `<img>`, from the `kind`
   where the caller has it and the extension where all it has is a URL. An
   `<img>` pointed at an mp4 draws the browser's broken-image outline, which
-  is what every video workflow used to show. A video thumbnail is muted and
-  seeks a fraction of a second in, because `preload="metadata"` alone leaves
-  a black plate with no frame decoded. **A video output can be a model's
+  is what every video workflow used to show. *Amended:* an image or video is
+  drawn by its WebP thumbnail (§3.2) as a lazy `<img>`, never the full-size
+  file and never a `<video>` that fetches a clip to show one frame — a
+  Models page of two thousand LoRAs crawled on exactly that. Only when the
+  thumbnail is missing does it fall back to the media: a video then is muted
+  and seeks a fraction of a second in, because `preload="metadata"` alone
+  leaves a black plate with no frame decoded. Gallery and Generate tiles use
+  the thumbnail at the small tile size (a video tile takes it as its poster
+  and loads the clip only on hover) and the full file at the large one. **A video output can be a model's
   thumbnail**: the query behind it excluded them, so a model that only makes
   videos had an empty plate for ever.
 - **A video plays when it is opened**, and only one element plays at a time:
@@ -2301,6 +2338,8 @@ DELETE /api/outputs/:id                 soft delete (sets deleted_at); file remo
 POST /api/outputs/:id/restore           undo within the window (clears deleted_at)
 POST /api/system/free_vram              ask ComfyUI to unload its models (`/free`); a verb, the caller decides when
 GET  /api/media/*                       serves outputs/inputs/samples
+GET  /api/thumbnails/*                  the 500px WebP of the media at the same path (§3.2), drawn on a miss;
+                                        cached immutable; 404 (no-store) for sound or when it cannot be drawn
 GET  /api/media/*?max_edge=N             a smaller copy, whole frame, never enlarged (64 ≤ N ≤ 4096): a picture as JPEG,
                                         a video as low-bitrate H.264 MP4 with its sound; audio is served as-is.
                                         Made by ffmpeg per request, not cached; 503 when there is no ffmpeg (DESIGN-AGENT-LOOP §6.3)

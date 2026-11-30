@@ -45,6 +45,12 @@ export interface DataPaths {
    */
   downloads: string;
   modelsMeta: string;
+  /**
+   * 500px WebP pictures of every image and video, at the media's stored path
+   * plus `.webp` (`media/thumbnail.ts`). A cache: safe to delete, redrawn on
+   * demand and at boot.
+   */
+  thumbnails: string;
   staging: string;
   comfyInput: string;
 }
@@ -81,6 +87,7 @@ export function dataPaths(
     imports: under(settings?.dir, "import"),
     downloads: under(settings?.model_dir, "models"),
     modelsMeta: join(abs, "models-meta"),
+    thumbnails: join(abs, "thumbnails"),
     staging: join(abs, "staging"),
     comfyInput: join(abs, "comfy-input"),
   };
@@ -100,6 +107,7 @@ export async function ensureDataDirs(paths: DataPaths): Promise<void> {
       paths.imports,
       paths.downloads,
       paths.modelsMeta,
+      paths.thumbnails,
       paths.staging,
       paths.comfyInput,
     ]

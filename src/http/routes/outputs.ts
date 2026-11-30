@@ -1,7 +1,7 @@
 import type { DayRange, OutputFilters, OutputSort } from "../../db/queries.ts";
 import { OUTPUTS_MAX_LIMIT } from "../../db/queries.ts";
 import { CursorError, decodeCursor } from "../../outputs/cursor.ts";
-import { serveMedia } from "../media.ts";
+import { serveMedia, serveThumbnail } from "../media.ts";
 import { BodyError, json, readJson } from "../json.ts";
 import type { AppContext, Route } from "../server.ts";
 import { WORKFLOW_KINDS } from "../../workflows/types.ts";
@@ -177,6 +177,26 @@ export function outputRoutes(ctx: AppContext): Route[] {
       path: "/api/media/*",
       handler: (req, { url }) =>
         serveMedia(req, ctx.paths, url.pathname.slice("/api/media/".length)),
+    },
+    {
+      method: "GET",
+      path: "/api/thumbnails/*",
+      handler: (req, { url }) =>
+        serveThumbnail(
+          req,
+          ctx.paths,
+          url.pathname.slice("/api/thumbnails/".length),
+        ),
+    },
+    {
+      method: "HEAD",
+      path: "/api/thumbnails/*",
+      handler: (req, { url }) =>
+        serveThumbnail(
+          req,
+          ctx.paths,
+          url.pathname.slice("/api/thumbnails/".length),
+        ),
     },
   ];
 }

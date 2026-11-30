@@ -30,6 +30,7 @@ import {
   type SidecarOutput,
 } from "../jobs/sidecar.ts";
 import { mediaUrl } from "../outputs/store.ts";
+import { removeThumbnail } from "../media/thumbnail.ts";
 import {
   type InfotextFields,
   type InfotextFormat,
@@ -358,6 +359,7 @@ export class SampleStore {
     const sample = this.require(id);
     await removeFile(diskPath(this.#paths, sample.path));
     await removeFile(diskPath(this.#paths, sample.sidecar_path));
+    await removeThumbnail(this.#paths, sample.path);
     clearThumbPath(this.#db, sample.path);
     deleteSampleRow(this.#db, id);
     return sample;

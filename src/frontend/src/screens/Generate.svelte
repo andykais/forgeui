@@ -573,7 +573,12 @@
           {#each sessionJobs as job (job.id)}
             {#if job.status === "done"}
               {#each app.jobOutputs(job) as output (output.id)}
-                <Tile {output} selected={selectedId === output.id} onopen={open} />
+                <Tile
+                  {output}
+                  selected={selectedId === output.id}
+                  onopen={open}
+                  full={tileSize === "large"}
+                />
               {/each}
             {:else}
               <JobCard

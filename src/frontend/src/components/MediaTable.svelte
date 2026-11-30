@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Output } from "../types.ts";
   import { startOutputDrag } from "../lib/drag.ts";
+  import { thumbnailUrl } from "../lib/media.ts";
   import { dimensions, duration } from "../lib/format.ts";
   import { app } from "../stores/app.svelte.ts";
   import { navigate } from "../router.svelte.ts";
@@ -89,18 +90,23 @@
           <span class="thumb">
             {#if output.kind === "video"}
               <!-- svelte-ignore a11y_media_has_caption -->
-              <video src={output.media_url} muted preload="metadata"></video>
+              <video
+                src={output.media_url}
+                poster={thumbnailUrl(output.media_url) ?? undefined}
+                muted
+                preload="none"
+              ></video>
             {:else if output.kind === "audio"}
               {#if output.waveform_url}
-                <img
-                  class="wave"
-                  src={output.waveform_url}
-                  alt=""
-                  loading="lazy"
-                />
+                <img class="wave" src={output.waveform_url} alt="" loading="lazy" />
               {/if}
             {:else}
-              <img src={output.media_url} alt="" loading="lazy" />
+              <img
+                src={thumbnailUrl(output.media_url) ?? output.media_url}
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
             {/if}
           </span>
         </td>
