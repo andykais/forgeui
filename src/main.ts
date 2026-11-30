@@ -1,7 +1,11 @@
 import type { Database } from "./db/sqlite.ts";
 import { backfillPixelHashes } from "./outputs/pixels.ts";
-import { backfillThumbnails } from "./media/thumbnail.ts";
-import { mediaPathsForThumbnails } from "./db/queries.ts";
+import { migrateThumbnails, THUMBNAIL_MIGRATION } from "./media/thumbnail.ts";
+import {
+  fileMigrationDone,
+  markFileMigrationDone,
+  mediaPathsForThumbnails,
+} from "./db/queries.ts";
 import {
   assertAbsoluteModelFolders,
   ConfigError,
@@ -170,6 +174,19 @@ async function startAppWith(
     await jobs.sweepAtStartup();
     // Deletions whose undo window closed while the app was down (§11.2).
     await outputs.resumeDeletions();
+    // Thumbnails for every image and video from before they existed (§3.2):
+    // once, before the server answers, recorded in `file_migrations` when
+    // it ends. Nothing draws one on request, so this is where all of it is.
+    await migrateThumbnails({
+      paths,
+      stored: fileMigrationDone(db, THUMBNAIL_MIGRATION)
+        ? []
+        : mediaPathsForThumbnails(db),
+      isDone: () => fileMigrationDone(db, THUMBNAIL_MIGRATION),
+      markDone: () =>
+        markFileMigrationDone(db, THUMBNAIL_MIGRATION, Date.now()),
+      log,
+    });
     server = await startHttpServer(ctx);
   } catch (cause) {
     db.close();
@@ -208,28 +225,6 @@ async function startAppWith(
     }).catch((error) => {
       logError(
         `could not backfill the pixel hashes: ${
-          error instanceof Error ? error.message : error
-        }`,
-      );
-    });
-  }
-
-  // Images and videos from before thumbnails (§3): drawn once, newest first.
-  // A stat per file on later boots, and nothing at all to migrate in the
-  // database — the thumbnail is a cache keyed by the media's stored path.
-  if (!options.skipModels) {
-    backfillThumbnails(paths, mediaPathsForThumbnails(db)).then(
-      ({ drawn, failed }) => {
-        if (drawn > 0 || failed > 0) {
-          log(
-            `thumbnails: drew ${drawn}` +
-              (failed > 0 ? `, ${failed} could not be drawn` : ""),
-          );
-        }
-      },
-    ).catch((error) => {
-      logError(
-        `could not backfill the thumbnails: ${
           error instanceof Error ? error.message : error
         }`,
       );

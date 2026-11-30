@@ -761,8 +761,8 @@ export function listLiveOutputs(db: Database): OutputRow[] {
 
 /**
  * The stored path of every live output and every sample: what the thumbnail
- * backfill walks (§3). Newest first, so the pictures people are about to look
- * at are drawn before the ones from last year.
+ * migration walks (§3.2). Newest first, so an interrupted run has already
+ * drawn the pictures people are about to look at.
  */
 export function mediaPathsForThumbnails(db: Database): string[] {
   return db.prepare(
@@ -773,6 +773,28 @@ export function mediaPathsForThumbnails(db: Database): string[] {
        SELECT path, created_at FROM samples WHERE kind IN ('image', 'video')
      ) ORDER BY created_at DESC`,
   ).values<[string]>().map(([path]) => path);
+}
+
+/** Whether a file migration (§3.2) has run to the end. */
+export function fileMigrationDone(db: Database, name: string): boolean {
+  return db.prepare(`SELECT 1 FROM file_migrations WHERE name = ?`)
+    .value<[number]>(name) !== undefined;
+}
+
+export function markFileMigrationDone(
+  db: Database,
+  name: string,
+  at: number,
+): void {
+  db.prepare(
+    `INSERT INTO file_migrations (name, done_at) VALUES (?, ?)
+       ON CONFLICT(name) DO UPDATE SET done_at = excluded.done_at`,
+  ).run(name, at);
+}
+
+/** Run a file migration again on the next boot. */
+export function forgetFileMigration(db: Database, name: string): void {
+  db.prepare(`DELETE FROM file_migrations WHERE name = ?`).run(name);
 }
 
 export function allOutputIds(db: Database): string[] {

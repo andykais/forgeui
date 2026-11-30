@@ -1,21 +1,30 @@
 import { assert, assertEquals } from "@std/assert";
 import { join } from "@std/path";
-import { type TestApp, withTestApp } from "../fixtures/app.ts";
+import { startTestApp, type TestApp, withTestApp } from "../fixtures/app.ts";
 import { writeTinyPng } from "../fixtures/png.ts";
 import { tinyWav } from "../fixtures/wav.ts";
 import { buildSidecar, serializeSidecar } from "../../src/jobs/sidecar.ts";
 import { ffmpegAvailable } from "../../src/media/audio.ts";
 import {
-  backfillThumbnails,
+  migrateThumbnails,
   THUMB_EDGE,
+  THUMBNAIL_MIGRATION,
   thumbnailPath,
 } from "../../src/media/thumbnail.ts";
-import { mediaPathsForThumbnails } from "../../src/db/queries.ts";
+import {
+  fileMigrationDone,
+  forgetFileMigration,
+  markFileMigrationDone,
+  mediaPathsForThumbnails,
+} from "../../src/db/queries.ts";
+import type { Database } from "../../src/db/sqlite.ts";
+import type { DataPaths } from "../../src/config/paths.ts";
 
 /**
- * Thumbnails (§3, §12 `GET /api/thumbnails/*`): a 500px WebP of every image
- * and video, drawn at completion, by the boot backfill, or on first request,
- * and cached by the browser for good.
+ * Thumbnails (§3.2, §12 `GET /api/thumbnails/*`): a 500px WebP of every
+ * image and video, drawn at completion, for a new sample, and once for
+ * everything older by the boot migration — never on request — and cached by
+ * the browser for good.
  *
  * Drawing is ffmpeg's job, so what needs a drawing skips itself on a machine
  * without it, the way the audio tests do. The refusals do not.
@@ -167,17 +176,112 @@ Deno.test("the thumbnail route refuses what the media route refuses", async () =
   });
 });
 
+/** The migration as boot runs it, against this app's database. */
+function migrate(db: Database, paths: DataPaths) {
+  return migrateThumbnails({
+    paths,
+    stored: mediaPathsForThumbnails(db),
+    isDone: () => fileMigrationDone(db, THUMBNAIL_MIGRATION),
+    markDone: () => markFileMigrationDone(db, THUMBNAIL_MIGRATION, Date.now()),
+  });
+}
+
 Deno.test({
   name:
-    "an image's thumbnail is a 500px WebP, drawn on first request and cached for good",
+    "the route never draws: a thumbnail the migration has not made is a 404",
   ignore: !haveFfmpeg,
   fn: async () => {
     await withTestApp(async (app) => {
       const { image } = await importOutputs(app);
-      const file = thumbnailPath(app.paths, image);
-      assert(!await exists(file), "reindex should not draw thumbnails");
+      const response = await app.fetch(`/api/thumbnails/${image}`);
+      assertEquals(response.status, 404);
+      await response.body?.cancel();
+      assert(!await exists(thumbnailPath(app.paths, image)));
+    });
+  },
+});
 
-      const response = await app.fetch(`/api/thumbnails/${image}?v=0.1.0`);
+Deno.test({
+  name: "the migration draws a 500px WebP for every image and video, once",
+  ignore: !haveFfmpeg,
+  fn: async () => {
+    await withTestApp(async (app) => {
+      const { image, video, audio } = await importOutputs(app);
+      // Reindex asks the next boot to check again; boot already marked a
+      // fresh install done with nothing to draw.
+      assert(!fileMigrationDone(app.db, THUMBNAIL_MIGRATION));
+
+      const first = await migrate(app.db, app.paths);
+      assertEquals(
+        { ran: first.ran, total: first.total, drawn: first.drawn },
+        { ran: true, total: 2, drawn: 2 },
+      );
+      assertEquals(first.failed, []);
+      assert(fileMigrationDone(app.db, THUMBNAIL_MIGRATION));
+      assertEquals(
+        await dimensions(thumbnailPath(app.paths, image)),
+        [THUMB_EDGE, 333],
+      );
+      // A video is its first frame.
+      assertEquals(
+        await dimensions(thumbnailPath(app.paths, video)),
+        [THUMB_EDGE, 281],
+      );
+      // Sound's picture is the waveform (§2.2).
+      assert(!await exists(thumbnailPath(app.paths, audio)));
+
+      // Recorded, so it does not run again — not even a stat per file.
+      await Deno.remove(thumbnailPath(app.paths, image));
+      const again = await migrate(app.db, app.paths);
+      assertEquals(again.ran, false);
+      assert(!await exists(thumbnailPath(app.paths, image)));
+
+      // Forgotten, it walks again and draws only what is missing.
+      forgetFileMigration(app.db, THUMBNAIL_MIGRATION);
+      const third = await migrate(app.db, app.paths);
+      assertEquals({ drawn: third.drawn, skipped: third.skipped }, {
+        drawn: 1,
+        skipped: 1,
+      });
+    });
+  },
+});
+
+Deno.test({
+  name: "a file ffmpeg cannot read is logged, and does not stop the migration",
+  ignore: !haveFfmpeg,
+  fn: async () => {
+    await withTestApp(async (app) => {
+      const { image, video } = await importOutputs(app);
+      await Deno.writeTextFile(
+        join(app.paths.outputs, image.slice("outputs/".length)),
+        "not a picture",
+      );
+      const result = await migrate(app.db, app.paths);
+      assertEquals(result.failed, [image]);
+      assertEquals(result.drawn, 1);
+      assert(await exists(thumbnailPath(app.paths, video)));
+      assert(fileMigrationDone(app.db, THUMBNAIL_MIGRATION));
+    });
+  },
+});
+
+Deno.test({
+  name: "boot runs the migration before the server answers",
+  ignore: !haveFfmpeg,
+  fn: async () => {
+    const dataDir = await Deno.makeTempDir({ prefix: "forgeui-thumbs-" });
+    let image = "";
+    const first = await startTestApp({ dataDir });
+    try {
+      image = (await importOutputs(first)).image;
+    } finally {
+      await first.shutdown();
+    }
+    const second = await startTestApp({ dataDir });
+    try {
+      assert(fileMigrationDone(second.db, THUMBNAIL_MIGRATION));
+      const response = await second.fetch(`/api/thumbnails/${image}?v=0.1.0`);
       assertEquals(response.status, 200);
       assertEquals(response.headers.get("content-type"), "image/webp");
       assertEquals(
@@ -187,56 +291,9 @@ Deno.test({
       const bytes = new Uint8Array(await response.arrayBuffer());
       // RIFF....WEBP
       assertEquals(new TextDecoder().decode(bytes.slice(8, 12)), "WEBP");
-
-      assert(await exists(file), "the thumbnail is kept on disk");
-      assertEquals(await dimensions(file), [THUMB_EDGE, 333]);
-    });
-  },
-});
-
-Deno.test({
-  name: "a video's thumbnail is its first frame as a WebP; sound has none",
-  ignore: !haveFfmpeg,
-  fn: async () => {
-    await withTestApp(async (app) => {
-      const { video, audio } = await importOutputs(app);
-      const response = await app.fetch(`/api/thumbnails/${video}`);
-      assertEquals(response.status, 200);
-      assertEquals(response.headers.get("content-type"), "image/webp");
-      await response.body?.cancel();
-      assertEquals(
-        await dimensions(thumbnailPath(app.paths, video)),
-        [THUMB_EDGE, 281],
-      );
-
-      // Its picture is the waveform (§2.2), which the client already asks for.
-      const sound = await app.fetch(`/api/thumbnails/${audio}`);
-      assertEquals(sound.status, 404);
-      await sound.body?.cancel();
-    });
-  },
-});
-
-Deno.test({
-  name: "the backfill draws every image and video that has no thumbnail yet",
-  ignore: !haveFfmpeg,
-  fn: async () => {
-    await withTestApp(async (app) => {
-      const { image, video, audio } = await importOutputs(app);
-      const first = await backfillThumbnails(
-        app.paths,
-        mediaPathsForThumbnails(app.db),
-      );
-      assertEquals(first, { drawn: 2, failed: 0 });
-      assert(await exists(thumbnailPath(app.paths, image)));
-      assert(await exists(thumbnailPath(app.paths, video)));
-      assert(!await exists(thumbnailPath(app.paths, audio)));
-      // The next boot's walk is a stat per file and nothing else.
-      assertEquals(
-        await backfillThumbnails(app.paths, mediaPathsForThumbnails(app.db)),
-        { drawn: 0, failed: 0 },
-      );
-    });
+    } finally {
+      await second.dispose();
+    }
   },
 });
 

@@ -91,7 +91,6 @@ app to ComfyUI's lifecycle for no benefit.
   thumbnails/               500px WebP of every image and video; a cache (§3.2)
     outputs/YYYY/MM/DD/<jobid>-<n>.png.webp
     samples/<model_hash>/<file>.<ext>.webp
-    inputs/<sha256[0:2]>/<sha256>.<ext>.webp   drawn on request only
   staging/                  ComfyUI writes here; app moves files out
   comfy-input/              ComfyUI reads inputs here; cache, swept on startup
 ```
@@ -120,24 +119,33 @@ never enlarged, alpha kept; a video's first frame), at
 `thumbnails/<stored path>.webp`. The extension is appended rather than
 replaced so `a.png` and `a.mp4` never share one. It is a cache, not a
 record: nothing in `app.db` or a sidecar names it, the path is derived from
-the media's stored path, and deleting the folder costs only the time to draw
-them again. It is keyed by the stored path, not the disk, so it lives under
+the media's stored path, and nothing is lost by deleting the folder — delete
+its `file_migrations` row with it and the next boot draws them all again. It is keyed by the stored path, not the disk, so it lives under
 `<appdata>` even when `outputs.dir` moves the outputs, and moving them
 invalidates nothing. Sound has none — its picture is the waveform (§2.2 of
 DESIGN-AUDIO).
 
-- **Drawn** by ffmpeg at completion for every output; on first request
-  (`GET /api/thumbnails/*`) for anything that has none yet; and by a
-  background walk at boot over every live output and sample, newest first,
-  which is how media from before thumbnails gets one. The walk is a `stat`
-  per file once everything is drawn. At most two ffmpeg processes run at
-  once, across all three.
+- **Drawn** by ffmpeg in two places, both where media is made: at
+  completion, for every output, and when a sample is added. **Never on
+  request**: the route serves what is on disk or answers 404, so the cost
+  of drawing is never spread over weeks of scrolling.
+- **Migrated** once for everything that predates thumbnails: at boot, after
+  the schema migrations and before the server answers, every live output
+  and sample is walked newest first and anything missing is drawn, several
+  ffmpeg processes at once, with progress in the log
+  (`thumbnails: 1200/5400 (22%)`). When it ends it writes
+  `thumbnails-500-webp` into `file_migrations` (§7), and later boots skip it
+  without walking anything. An interrupted run starts again next boot and
+  skips what it already drew. A file ffmpeg cannot read is logged and does
+  not stop it. With no ffmpeg it does not run and is not recorded, so it
+  runs once ffmpeg is installed. `reindex` deletes the row, so outputs it
+  brings in are checked on the next boot. A change to how thumbnails are
+  drawn takes a new name, which runs it again over every file.
 - **Removed** with its media: when an output's undo window closes, and when
   a sample is deleted.
 - **Cached for good** by the browser (`max-age=31536000, immutable`). The
   client puts the app version in the query (`?v=0.1.0`), which the server
-  ignores, so a release that changes how thumbnails are drawn is a new URL
-  rather than a stale picture.
+  ignores, so a release is a new URL rather than a stale picture.
 - **Without ffmpeg** the route answers 404 (uncached) and the client draws
   the media itself, as it did before thumbnails.
 
@@ -1008,6 +1016,10 @@ CREATE TABLE node_timings (       -- for progress estimation
   workflow_hash TEXT NOT NULL, node_id TEXT NOT NULL,
   ewma_ms REAL NOT NULL, samples INTEGER NOT NULL,
   PRIMARY KEY (workflow_hash, node_id)
+);
+
+CREATE TABLE file_migrations (    -- one-off work on media files, by name (§3.2)
+  name TEXT PRIMARY KEY, done_at INTEGER NOT NULL
 );
 ```
 
@@ -2338,8 +2350,8 @@ DELETE /api/outputs/:id                 soft delete (sets deleted_at); file remo
 POST /api/outputs/:id/restore           undo within the window (clears deleted_at)
 POST /api/system/free_vram              ask ComfyUI to unload its models (`/free`); a verb, the caller decides when
 GET  /api/media/*                       serves outputs/inputs/samples
-GET  /api/thumbnails/*                  the 500px WebP of the media at the same path (§3.2), drawn on a miss;
-                                        cached immutable; 404 (no-store) for sound or when it cannot be drawn
+GET  /api/thumbnails/*                  the 500px WebP of the media at the same path (§3.2), as drawn; never draws;
+                                        cached immutable; 404 (no-store) when there is none (sound, no ffmpeg)
 GET  /api/media/*?max_edge=N             a smaller copy, whole frame, never enlarged (64 ≤ N ≤ 4096): a picture as JPEG,
                                         a video as low-bitrate H.264 MP4 with its sound; audio is served as-is.
                                         Made by ffmpeg per request, not cached; 503 when there is no ffmpeg (DESIGN-AGENT-LOOP §6.3)

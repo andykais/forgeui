@@ -4,6 +4,7 @@ import { type DataPaths, storedOutputPath } from "../config/paths.ts";
 import {
   allOutputIds,
   deleteOutputRow,
+  forgetFileMigration,
   insertOutput,
   insertOutputModels,
   insertRebuiltJob,
@@ -19,6 +20,7 @@ import type { MediaSource, Origin, TemplateRef } from "../db/queries.ts";
 import { pixelHash, readPngSize } from "../jobs/png.ts";
 import { parseSidecar, type Sidecar } from "../jobs/sidecar.ts";
 import { sha256Hex } from "../workflows/hash.ts";
+import { THUMBNAIL_MIGRATION } from "../media/thumbnail.ts";
 
 /**
  * The sidecar's `origin` block (§6.2), as the row holds it.
@@ -281,6 +283,10 @@ export async function reindex(options: ReindexOptions): Promise<ReindexResult> {
   }
 
   rebuildOutputsFts(db);
+  // Reindex can bring in outputs from before thumbnails, or from another
+  // install; the next boot's thumbnail migration checks them all again and
+  // draws what is missing (§3.2).
+  forgetFileMigration(db, THUMBNAIL_MIGRATION);
   // `output_count` and `last_used_at` are derived from what was just rebuilt.
   refreshModelUsage(db);
   return result;

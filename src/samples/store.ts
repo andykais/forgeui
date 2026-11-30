@@ -30,7 +30,7 @@ import {
   type SidecarOutput,
 } from "../jobs/sidecar.ts";
 import { mediaUrl } from "../outputs/store.ts";
-import { removeThumbnail } from "../media/thumbnail.ts";
+import { removeThumbnail, writeThumbnail } from "../media/thumbnail.ts";
 import {
   type InfotextFields,
   type InfotextFormat,
@@ -396,6 +396,8 @@ export class SampleStore {
       created_at: input.createdAt ?? this.#now(),
     };
     insertSample(this.#db, row, input.sha256);
+    // A sample is drawn in a grid too (§3.2); best-effort, like an output's.
+    await writeThumbnail(this.#paths, row.path);
     return this.view(row);
   }
 

@@ -339,6 +339,19 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     },
   },
+  {
+    version: 15,
+    name: "file migrations",
+    // DESIGN.md §3.2: work on media files rather than rows — drawing a
+    // thumbnail for every output — cannot run inside this transaction, and
+    // takes minutes on a big gallery. It runs at boot, before the server
+    // answers, and records here when it has finished, so it runs once and
+    // its end is a row anyone can look at. In schema.sql too, so this does
+    // nothing on a fresh database.
+    sql: `CREATE TABLE IF NOT EXISTS file_migrations (
+      name TEXT PRIMARY KEY, done_at INTEGER NOT NULL
+    );`,
+  },
 ];
 
 export const SCHEMA_VERSION: number =

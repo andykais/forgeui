@@ -40,6 +40,7 @@ Deno.test("open creates the §7 schema in WAL mode", async () => {
       assertEquals(
         names(db, "table").filter((n) => !n.startsWith("outputs_fts_")),
         [
+          "file_migrations",
           "inputs",
           "jobs",
           "model_files",
@@ -244,6 +245,29 @@ Deno.test("full-text search over prompts works", async () => {
       assertEquals(hits, [["01J-0"]]);
     } finally {
       db.close();
+    }
+  });
+});
+
+Deno.test("migration 15 gives a v14 database file_migrations, with nothing done", async () => {
+  await withDbDir((path) => {
+    const old = new Database(path);
+    old.exec(MIGRATIONS[0]!.sql!);
+    old.exec("DROP TABLE file_migrations");
+    old.exec("PRAGMA user_version = 14");
+    old.close();
+
+    const migrated = openDatabase(path);
+    try {
+      assertEquals(schemaVersion(migrated), SCHEMA_VERSION);
+      // Empty, so the thumbnail migration runs on this boot (§3.2).
+      assertEquals(
+        migrated.prepare("SELECT count(*) FROM file_migrations")
+          .value<[number]>(),
+        [0],
+      );
+    } finally {
+      migrated.close();
     }
   });
 });

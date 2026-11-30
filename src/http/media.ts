@@ -7,7 +7,7 @@ import {
   StoredPathError,
 } from "../config/paths.ts";
 import { MAX_EDGE, MIN_EDGE, resizeMedia } from "../media/resize.ts";
-import { ensureThumbnail } from "../media/thumbnail.ts";
+import { existingThumbnail } from "../media/thumbnail.ts";
 
 /**
  * `GET /api/media/*` (§12) serves the three directories that hold media
@@ -171,8 +171,9 @@ export async function serveMedia(
 }
 
 /**
- * `GET /api/thumbnails/*` (§12): the 500px WebP of an image or video, drawn
- * on the spot if completion or the backfill has not drawn it yet.
+ * `GET /api/thumbnails/*` (§12): the 500px WebP of an image or video. It
+ * serves what is on disk and never draws: completion, new samples and the
+ * boot migration are the only places thumbnails are made (§3.2).
  *
  * Cached for a year and marked immutable: the media under a stored path
  * never changes, so neither does its thumbnail. The client puts the app's
@@ -180,9 +181,8 @@ export async function serveMedia(
  * browser's cache does not — so a release that changes how thumbnails are
  * drawn is a new URL rather than a stale picture.
  *
- * 404 when there is none to be had (sound, no ffmpeg, a file ffmpeg will not
- * read), and that answer is not cached: the client falls back to the media
- * itself, and a later request may well find a thumbnail.
+ * 404 when there is none (sound, no ffmpeg, a file ffmpeg would not read),
+ * and that answer is not cached: the client falls back to the media itself.
  */
 export async function serveThumbnail(
   req: Request,
@@ -195,7 +195,7 @@ export async function serveThumbnail(
   const stored = normalize(
     relative.split("/").map(decodeURIComponent).join("/"),
   ).replaceAll("\\", "/");
-  const path = await ensureThumbnail(paths, stored);
+  const path = await existingThumbnail(paths, stored);
   if (path === null) {
     return new Response("no thumbnail", {
       status: 404,
