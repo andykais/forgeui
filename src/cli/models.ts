@@ -162,6 +162,18 @@ export interface RunModelsOptions extends ModelsCommandOptions {
   env?: { get(key: string): string | undefined };
   client?: CivitaiClient;
   log?: (line: string) => void;
+  /**
+   * How far the run has got: called as weights download (often) and as each
+   * sample lands. `forge models --queue` keeps the latest in `run.json`.
+   */
+  progress?: (progress: RunProgress) => void;
+}
+
+export interface RunProgress {
+  stage: "lookup" | "samples" | "weights";
+  done: number;
+  /** 0 when not known. */
+  total: number;
 }
 
 export async function runModels(
@@ -365,6 +377,7 @@ export async function runModels(
         known: plan.samples === "fetch" ? earlier.samples.urls : new Set(),
         firstIndex: highestIndex(carried),
         say,
+        progress: options.progress,
       });
       batch.samples = [...carried, ...samples];
       result.samples = samples.length;
@@ -421,6 +434,7 @@ export async function runModels(
         tokens: { civitai: token, huggingface: hfToken },
         timeoutMs: options.timeoutMs,
         say,
+        progress: options.progress,
       });
       batch.files = files;
       result.files = files.length;
@@ -948,6 +962,7 @@ async function fetchSamples(input: {
   found: LookupResult;
   staging: string;
   limit: number;
+  progress?: (progress: RunProgress) => void;
   /** Source links of samples already here, never downloaded again. */
   known?: ReadonlySet<string>;
   /** New files are numbered after this. */
@@ -1134,6 +1149,11 @@ async function fetchSamples(input: {
       : readInfotext(bytes);
 
     if (image.from === "showcase") fromShowcase++;
+    input.progress?.({
+      stage: "samples",
+      done: samples.length + 1,
+      total: limit,
+    });
     samples.push({
       file: `samples/${name}`,
       kind: image.kind,
@@ -1192,6 +1212,7 @@ async function fetchWeights(input: {
   tokens: { civitai: string | null; huggingface: string | null };
   timeoutMs: number;
   say: (line: string) => void;
+  progress?: (progress: RunProgress) => void;
 }): Promise<ImportFile[]> {
   const { found, staging, cli, say } = input;
   const into = join(staging, "model");
@@ -1228,7 +1249,7 @@ async function fetchWeights(input: {
       );
     }
     say(`downloading the weights with ${cli}…`);
-    await runCivitaiCli(cli, versionId, into);
+    await runCivitaiCli(cli, versionId, into, say);
   } else {
     if (chosen === null && found.record.source.kind === "tensorart") {
       // Recorded as needing a login, which is what it is: the bytes are on
@@ -1266,6 +1287,9 @@ async function fetchWeights(input: {
       token,
       timeoutMs: Math.max(input.timeoutMs, 30 * 60_000),
       say,
+      onProgress: input.progress === undefined
+        ? undefined
+        : (done, total) => input.progress!({ stage: "weights", done, total }),
     });
   }
 
@@ -1310,15 +1334,22 @@ async function runCivitaiCli(
   cli: string,
   versionId: number,
   into: string,
+  say: (line: string) => void,
 ): Promise<void> {
   const command = new Deno.Command(cli, {
     args: ["download", String(versionId), "--output", into],
-    stdout: "inherit",
-    stderr: "inherit",
+    stdout: "piped",
+    stderr: "piped",
   });
   let status: Deno.CommandStatus;
   try {
-    status = await command.output();
+    // Through `say`, line by line, so a queued run's log has it too.
+    const child = command.spawn();
+    await Promise.all([
+      lines(child.stdout, say),
+      lines(child.stderr, say),
+    ]);
+    status = await child.status;
   } catch (cause) {
     throw new UsageError(
       `could not run "${cli}": ${
@@ -1498,4 +1529,19 @@ function mebibytes(bytes: number): string {
   return bytes >= 1 << 30
     ? `${(bytes / (1 << 30)).toFixed(1)} GiB`
     : `${(bytes / (1 << 20)).toFixed(1)} MiB`;
+}
+
+/** A process's output, a line at a time; `\r` progress bars become lines. */
+async function lines(
+  stream: ReadableStream<Uint8Array>,
+  say: (line: string) => void,
+): Promise<void> {
+  let pending = "";
+  for await (const chunk of stream.pipeThrough(new TextDecoderStream())) {
+    pending += chunk;
+    const parts = pending.split(/\r\n|\n|\r/);
+    pending = parts.pop() ?? "";
+    for (const part of parts) if (part.trim() !== "") say(part);
+  }
+  if (pending.trim() !== "") say(pending);
 }

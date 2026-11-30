@@ -22,6 +22,8 @@ import {
   UsageError,
 } from "../../src/cli/models.ts";
 import type { ImportBatch } from "../../src/models/import.ts";
+import { DownloadQueue } from "../../src/downloads/queue.ts";
+import { parseQueueFilter, runQueue } from "../../src/cli/queue.ts";
 
 /**
  * `forge models` end to end (DESIGN-MODEL-IMPORT §10), against a fake Civitai
@@ -748,6 +750,61 @@ Deno.test("§3.1's invariant: `forge models` never opens app.db", async () => {
     });
     await assertRejects(() => Deno.stat(h.paths.db), Deno.errors.NotFound);
   });
+});
+
+Deno.test("forge models --queue runs real lookups, records them, and never opens app.db", async () => {
+  await withCli(async (h) => {
+    const queue = new DownloadQueue({ root: join(h.paths.imports, "queue") });
+    const good = `https://civitaiarchive.com/sha256/${h.hash}`;
+    const bad = "https://civitai.red/models/15003?modelVersionId=999999";
+    await queue.add([good, bad], "bottom");
+    const summary = await runQueue({
+      base: {
+        ...base,
+        downloadSamples: 1,
+        config: h.config,
+        paths: h.paths,
+        client: h.client,
+      },
+      filter: parseQueueFilter({}),
+      say: () => {},
+    });
+    assertEquals(summary, { ran: 2, succeeded: 1, skipped: 0, failed: 1 });
+    const [first, second] = await queue.list();
+    assertEquals(first!.status, "succeeded");
+    assertEquals(first!.latest?.result?.sha256, h.hash);
+    assertStringIncludes(
+      first!.latest!.result!.display_name!,
+      "CyberRealistic",
+    );
+    assertEquals(second!.status, "failed");
+    assert(second!.latest?.failure, "a failure kind is recorded");
+    assert(second!.latest?.reason, "and the reason");
+    assertStringIncludes(
+      (await queue.log(first!.id, first!.latest!.id)).text,
+      `wrote ${join(h.paths.imports, "fetched", "success", h.hash)}`,
+    );
+    await assertRejects(() => Deno.stat(h.paths.db), Deno.errors.NotFound);
+
+    // Run again after a retry, asking only for what is here: a skip that
+    // asks nothing. (The archive's copy has no samples, so asking for one
+    // would look again, and find none.)
+    await queue.requeue(first!.id);
+    const before = h.fake.requests.length;
+    const again = await runQueue({
+      base: {
+        ...base,
+        downloadSamples: 0,
+        config: h.config,
+        paths: h.paths,
+        client: h.client,
+      },
+      filter: parseQueueFilter({}),
+      say: () => {},
+    });
+    assertEquals(again.skipped, 1);
+    assertEquals(h.fake.requests.length, before);
+  }, { noLocalFile: true });
 });
 
 /**
