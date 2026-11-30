@@ -362,6 +362,16 @@ test("Models", async ({ page }) => {
   });
   await shot(page, group, "LoRAs table", "The library as a table.", () =>
     page.locator('button[title="Table"]').click());
+  await shot(page, group, "Search by sha256", "A hash prefix, with sha256: in front, finds its model.", async () => {
+    const body = await (await page.request.get("/api/models?class=lora")).json();
+    const hash = body.models?.find((model: { hash: string | null }) => model.hash)?.hash;
+    if (!hash) throw new Error("no hashed LoRA in /api/models");
+    const search = page.getByPlaceholder(/Search models/);
+    await search.fill(`sha256:${hash.slice(0, 10)}`);
+    await search.press("Enter");
+    await expect(page.locator(".count")).toContainText("1 model");
+  });
+  await page.goto("/models?class=lora&view=table");
 
   const id = await aLora(page).catch(() => null);
   await shot(page, group, "Model page", "A LoRA's page: header, strengths, outputs.", async () => {

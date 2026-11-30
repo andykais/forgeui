@@ -329,7 +329,10 @@
       .map((tag) => tag.trim().toLowerCase())
       .filter((tag) => tag.length > 0);
     return all.filter((model) => {
-      if (q && !matches(model.name, model.display_name, ...model.tags)) {
+      // A hash finds its model too, with or without `sha256:` in front: it
+      // is what the model page shows and what an output's sidecar records.
+      const hash = model.hash ? `sha256:${model.hash}` : null;
+      if (q && !matches(model.name, model.display_name, hash, ...model.tags)) {
         return false;
       }
       if (wanted.length === 0) return true;
@@ -378,23 +381,10 @@
 
 <section class="models">
   <header class="filters">
-    <div class="row tabs">
-      {#each classTabs as tab (tab)}
-        <button
-          class:active={modelClass === tab}
-          onclick={() =>
-            setQuery({ class: tab === "diffusion" ? null : tab, kind: null })}
-        >
-          {classLabel(tab)}
-          <span class="mono dim">{perClass.get(tab) ?? 0}</span>
-        </button>
-      {/each}
-    </div>
-
     <label class="search">
       <Search size={13} />
       <input
-        placeholder="Search models…"
+        placeholder="Search models, or paste a sha256…"
         value={searchDraft}
         oninput={(event) =>
           (searchDraft = (event.currentTarget as HTMLInputElement).value)}
@@ -486,7 +476,22 @@
     </button>
   </header>
 
-  <!-- Which folder, then which family: narrower with each row down. -->
+  <!-- Which class, then which folder, then which family: narrower with each row down. -->
+  <div class="band">
+    <div class="row tabs">
+      {#each classTabs as tab (tab)}
+        <button
+          class:active={modelClass === tab}
+          onclick={() =>
+            setQuery({ class: tab === "diffusion" ? null : tab, kind: null })}
+        >
+          {classLabel(tab)}
+          <span class="mono dim">{perClass.get(tab) ?? 0}</span>
+        </button>
+      {/each}
+    </div>
+  </div>
+
   {#if classKinds.length > 1}
     <div class="band">
       <div class="row folders">
@@ -699,20 +704,50 @@
 
   .row {
     display: flex;
-    gap: 2px;
+    flex-wrap: wrap;
+    gap: 3px;
     background: var(--control);
     border-radius: var(--radius-input);
     padding: 2px;
   }
 
   .row button {
+    position: relative;
     background: transparent;
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: 12px;
-    padding: 3px 9px;
+    padding: 4px 10px;
     border-radius: var(--radius-control);
     display: flex;
     align-items: center;
+  }
+
+  /* A hairline between options, so a row of them reads as separate choices
+     rather than one run of words. Gone either side of the active one, whose
+     own background already marks its edges. */
+  .row button + button::before {
+    content: "";
+    position: absolute;
+    left: -2px;
+    top: 5px;
+    bottom: 5px;
+    width: 1px;
+    background: var(--mark);
+    opacity: 0.55;
+  }
+
+  .row button.active::before,
+  .row button.active + button::before {
+    display: none;
+  }
+
+  .row button:hover:not(.active) {
+    color: var(--text);
+  }
+
+  /* Counts beside an option: quieter than its name, but legible. */
+  .row button :global(.dim) {
+    color: var(--text-3);
   }
 
   .row button.active {
@@ -765,7 +800,7 @@
     color: var(--text);
     font-size: 12px;
     padding: 5px 0;
-    width: 180px;
+    width: 240px;
   }
 
   .spacer {

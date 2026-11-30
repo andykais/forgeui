@@ -1097,10 +1097,16 @@ function matchesTags(view: ModelView, tags?: string[]): boolean {
   });
 }
 
-/** §12's `q`: substring, case-insensitive, over display name, file and tags. */
+/**
+ * §12's `q`: substring, case-insensitive, over display name, file, summary,
+ * tags and the sha256 — with or without `sha256:` in front, since that is
+ * how the model page and a sidecar write it.
+ */
 function matchesQuery(view: ModelView, q?: string): boolean {
   const needle = (q ?? "").trim().toLowerCase();
   if (needle.length === 0) return true;
+  const hash = needle.startsWith("sha256:") ? needle.slice(7) : needle;
+  if (view.hash && hash.length > 0 && view.hash.includes(hash)) return true;
   return view.display_name.toLowerCase().includes(needle) ||
     view.name.toLowerCase().includes(needle) ||
     view.filename.toLowerCase().includes(needle) ||
