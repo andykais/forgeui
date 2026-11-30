@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FamilyBadge from "./FamilyBadge.svelte";
   import Check from "@lucide/svelte/icons/check";
   import Copy from "@lucide/svelte/icons/copy";
   import ImageUp from "@lucide/svelte/icons/image-up";
@@ -693,7 +694,7 @@
           </span>
           <span class="node-text">
             <span class="mono">{shortId(output.id)}</span>
-            <span class="dim">this{output.family ? ` · ${output.family}` : ""}</span>
+            <span class="dim">this <FamilyBadge family={output.family} /></span>
           </span>
         </div>
         {#each lineage.children as node (node.id)}
@@ -732,9 +733,8 @@
         <span class="node-text">
           <span class="mono">{shortId(node.id)}</span>
           <span class="dim">
-            {relation === "from" ? "made from" : "made"}{node.family
-              ? ` · ${node.family}`
-              : ""}
+            {relation === "from" ? "made from" : "made"}
+            <FamilyBadge family={node.family} />
           </span>
         </span>
       </a>

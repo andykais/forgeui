@@ -699,6 +699,7 @@ Deno.test("families come back with model and workflow counts", async () => {
         "ace-step",
         "ace-step-1.5",
         "anima",
+        "breeze-tts",
         "chroma",
         "flux",
         "flux2",
@@ -738,6 +739,8 @@ Deno.test("families come back with model and workflow counts", async () => {
     assertEquals(byName.get("minimax-h3")?.workflows, 2);
     // MOSS-Image: the usual three, plus edit, depth control and layout.
     assertEquals(byName.get("moss-image")?.workflows, 6);
+    // And the two speech workflows, filed with Breeze TTS 2.
+    assertEquals(byName.get("breeze-tts")?.workflows, 2);
   });
 });
 

@@ -4,13 +4,12 @@
  * how much it has been used and what it can run with.
  */
 
-import type { ModelEntry, Template, WorkflowSummary } from "../types.ts";
-import { byChoice } from "./models.ts";
+import type { Template, WorkflowSummary } from "../types.ts";
 import { matcher } from "./search.ts";
 
 export interface PickerCounts {
-  /** Outputs this workflow has made; `null` until the count has arrived. */
-  outputs: number | null;
+  /** Outputs this workflow has made and not deleted. */
+  outputs: number;
   /** Diffusion models of its family; `null` for a workflow with no family. */
   checkpoints: number | null;
   /** LoRAs of its family; `null` for a workflow with no family. */
@@ -34,12 +33,6 @@ export function groupKey(workflow: WorkflowSummary): string {
   return workflow.family ? `${workflow.family} · ${workflow.kind}` : workflow.kind;
 }
 
-/** How many of `models` belong to `family`, one per name. */
-function countFamily(models: ModelEntry[], family: string | null): number | null {
-  if (!family) return null;
-  return byChoice(models).filter((model) => model.family === family).length;
-}
-
 /**
  * The picker's list for a search. A workflow matches on its name, family,
  * kind or params; a template on its name. A workflow that does not match
@@ -52,8 +45,6 @@ function countFamily(models: ModelEntry[], family: string | null): number | null
 export function pickerGroups(
   workflows: WorkflowSummary[],
   templates: Template[],
-  models: { checkpoints: ModelEntry[]; loras: ModelEntry[] },
-  outputCounts: Record<string, number>,
   query: string,
 ): PickerGroup[] {
   const matches = matcher(query);
@@ -80,10 +71,11 @@ export function pickerGroups(
       {
         workflow,
         templates: matchedTemplates,
+        // Counted by the server, which sees the whole library (§12).
         counts: {
-          outputs: outputCounts[workflow.id] ?? null,
-          checkpoints: countFamily(models.checkpoints, workflow.family),
-          loras: countFamily(models.loras, workflow.family),
+          outputs: workflow.output_count,
+          checkpoints: workflow.models?.checkpoints ?? null,
+          loras: workflow.models?.loras ?? null,
         },
       },
     ]);
@@ -95,7 +87,7 @@ export function pickerGroups(
 export function describeCounts(counts: PickerCounts): string {
   const parts: string[] = [];
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-  if (counts.outputs !== null) parts.push(plural(counts.outputs, "output", "outputs"));
+  parts.push(plural(counts.outputs, "output", "outputs"));
   if (counts.checkpoints !== null) {
     parts.push(plural(counts.checkpoints, "checkpoint", "checkpoints"));
   }

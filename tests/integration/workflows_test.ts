@@ -324,10 +324,11 @@ Deno.test("bundled manifests expose the surface DESIGN §4.6 specifies", async (
         "anima",
         "anima",
         "anima",
-        // The two speech workflows have no family: their weights are not
-        // picked from the library at all (DESIGN-AUDIO §4.4).
-        null,
-        null,
+        // The two speech workflows are Breeze TTS 2's. They pick a build by
+        // label rather than a file, but are filed with it all the same, so
+        // they group together (DESIGN-AUDIO §4.4).
+        "breeze-tts",
+        "breeze-tts",
         "flux2",
         "flux2",
         "flux2",

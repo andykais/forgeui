@@ -555,6 +555,14 @@ informational — size, hash, tags, notes — rather than something Generate
 selects from. Worth knowing before somebody wonders why the model row and the
 param do not line up.
 
+*Amended:* the speech workflows and the files in `breezetts2/` are both filed
+as **`breeze-tts`**. They had no family, because a family's first job is to
+narrow a picker and these have none; but that left the workflows under a bare
+`AUDIO` heading in the workflow picker beside `ACE-STEP-1.5 · AUDIO`, and the
+builds on the Models screen at `unset`, as if nobody had filed them. The
+files take it from their folder (DESIGN §8.1), since nothing reads their
+headers. The Model build param is still an `enum` of labels.
+
 ### 4.5 The waveform image
 
 Covered in §2.2. The primitive is: **one PNG per audio file**, drawn by

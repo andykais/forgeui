@@ -518,7 +518,7 @@
           class:active={family === name}
           onclick={() => setQuery({ family: family === name ? null : name })}
         >
-          {name}
+          <span class="family-name">{name}</span>
           {#if (perFamily.get(name) ?? 0) > 0}
             <span class="mono dim count-chip">{perFamily.get(name)}</span>
           {/if}

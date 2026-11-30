@@ -113,6 +113,18 @@ a {
   color: var(--text-3);
 }
 
+/*
+ * A family's name inside a control — a filter chip, the family picker — in
+ * the lettering of its badge (FamilyBadge), so a family reads the same
+ * wherever it is named (§8.1).
+ */
+.family-name {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .badge.accent {
   background: var(--accent-tint);
   color: var(--accent);

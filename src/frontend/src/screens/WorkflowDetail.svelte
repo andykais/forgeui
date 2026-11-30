@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FamilyBadge from "../components/FamilyBadge.svelte";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import LayoutTemplate from "@lucide/svelte/icons/layout-template";
@@ -307,7 +308,7 @@
       <div class="titles">
         <div class="row">
           <h1>{detail.name}</h1>
-          {#if detail.family}<span class="badge accent">{detail.family}</span>{/if}
+          <FamilyBadge family={detail.family} />
           <span class="badge">{detail.kind}</span>
           {#if detail.agent}
             <span class="badge" title={agentTitle(detail.agent)}>by agent</span>

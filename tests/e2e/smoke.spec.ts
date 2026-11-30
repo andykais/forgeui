@@ -15,7 +15,7 @@ test("submit, watch progress, see the card, refresh, still there", async ({ page
 
   // Pick a workflow through the card's picker popover (§11.2).
   await page.locator(".workflow-card").click();
-  await page.getByRole("button", { name: /^Krea 2 Turbo prompt/ }).click();
+  await page.getByRole("button", { name: /^Krea 2 Turbo$/ }).click();
   await expect(page.locator('[data-panel-loading="false"]')).toBeVisible();
   await expect(page.locator(".workflow-card")).toContainText("Krea 2 Turbo");
 
@@ -194,7 +194,7 @@ test("the LoRA picker lists the scanned folder, and rows link their strengths", 
 }) => {
   await page.goto("/generate");
   await page.locator(".workflow-card").click();
-  await page.getByRole("button", { name: /^Krea 2 Turbo prompt/ }).click();
+  await page.getByRole("button", { name: /^Krea 2 Turbo$/ }).click();
   await expect(page.locator('[data-panel-loading="false"]')).toBeVisible();
 
   await page.getByRole("button", { name: /Add/ }).click();
@@ -233,7 +233,7 @@ test("scan, hash, then find a generation from the model that made it", async ({
   // Generate with a LoRA, so there is something to attribute.
   await page.goto("/generate");
   await page.locator(".workflow-card").click();
-  await page.getByRole("button", { name: /^Krea 2 Turbo prompt/ }).click();
+  await page.getByRole("button", { name: /^Krea 2 Turbo$/ }).click();
   await expect(page.locator('[data-panel-loading="false"]')).toBeVisible();
 
   const promptText = `a heron in reeds, models take ${Date.now()}`;

@@ -10,8 +10,10 @@ import type { AppContext, Route } from "../server.ts";
 function summary(
   workflow: Workflow,
   usage: ReturnType<typeof workflowUsage>,
+  models: Map<string, { checkpoints: number; loras: number }>,
 ) {
   const manifest = workflow.manifest;
+  const family = manifest?.family ?? null;
   const exposed = manifest?.params ?? [];
   return {
     id: workflow.id,
@@ -35,6 +37,17 @@ function summary(
     error: workflow.error,
     last_job_at: usage.get(workflow.id)?.last_job_at ?? null,
     last_output_id: usage.get(workflow.id)?.last_output_id ?? null,
+    output_count: usage.get(workflow.id)?.output_count ?? 0,
+    // What the picker shows beside it: how much of its family is on disk.
+    // LoRAs only where it takes any — Breeze has a family and no LoRA list.
+    models: family
+      ? {
+        checkpoints: models.get(family)?.checkpoints ?? 0,
+        loras: exposed.some((param) => param.type === "lora_list")
+          ? models.get(family)?.loras ?? 0
+          : null,
+      }
+      : null,
     has_ui_json: workflow.uiGraph !== null,
     // Who made it, when an agent did; only such a workflow takes a write
     // made on an agent's behalf (§4.9).
@@ -48,7 +61,7 @@ function summary(
 function detail(ctx: AppContext, workflow: Workflow) {
   const usage = workflowUsage(ctx.db);
   return {
-    ...summary(workflow, usage),
+    ...summary(workflow, usage, ctx.models.familyModelCounts()),
     manifest: workflow.manifest,
     api_json: workflow.apiGraph,
     /** Rebuilt from the api graph when the workflow has no saved document. */
@@ -63,9 +76,10 @@ export function workflowRoutes(ctx: AppContext): Route[] {
       path: "/api/workflows",
       handler: () => {
         const usage = workflowUsage(ctx.db);
+        const models = ctx.models.familyModelCounts();
         return json({
           workflows: ctx.workflows.list(ctx.config.config.ui.workflow_order)
-            .map((workflow) => summary(workflow, usage)),
+            .map((workflow) => summary(workflow, usage, models)),
         });
       },
     },

@@ -298,7 +298,7 @@
               : `Hide ${family} and everything filed as it`}
             onclick={() => toggleFamily(family)}
           >
-            {family}
+            <span class="family-name">{family}</span>
           </button>
         {/each}
       </div>

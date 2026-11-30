@@ -61,7 +61,7 @@ test("stepping a fullscreen video plays it once, not twice", async ({ page, requ
     await page.goto("/generate");
     await expect(page.getByText("ComfyUI connected")).toBeVisible();
     await page.locator(".workflow-card").click();
-    await page.getByRole("button", { name: /^Illustrious XL prompt/ }).click();
+    await page.getByRole("button", { name: /^Illustrious XL$/ }).click();
     await expect(page.locator('[data-panel-loading="false"]')).toBeVisible();
     for (let i = before; i < 2; i++) {
       await page.locator('[data-param="prompt"] textarea').fill(`a reel of film, take ${i}`);

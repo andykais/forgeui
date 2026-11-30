@@ -1157,8 +1157,11 @@ same keyset cursor the gallery uses.
   exist with no workflow behind it: filing the models is worth doing before
   there is anything to run them in. A model's family
   is inferred from Civitai `baseModel` when available (mapped onto the
-  list), else read from the file itself (§6), else set by the user from the
-  same list, else `unset`. A model can also be **hidden**: kept out of the
+  list), else read from the file itself (§6), else taken from the folder it
+  is in where that folder holds one family only (`breezetts2/` is
+  `breeze-tts`: its weights drive no picker, so nothing reads their headers,
+  but the speech workflows and their builds still belong together), else set
+  by the user from the same list, else `unset`. A model can also be **hidden**: kept out of the
   Generate pickers while still listed on Models behind its own filter, for
   the files you cannot identify and might want to delete later.
   `ui.hidden_families` hides a whole architecture the same way — gone from
@@ -1596,7 +1599,15 @@ table toggle** — small tiles, large tiles, table — stored per screen.
   templates (§4.8) are listed under it, inside its family group, as
   smaller indented rows, each with the last picture it made as its
   thumbnail (its workflow's until it has made one); choosing one applies it, and the card names the
-  template beside the workflow.
+  template beside the workflow. *Amended again:* the picker is a **dialog** over the whole screen, not a
+  popover off the card. With thirty-odd workflows and their templates a
+  326px list was a long scroll, so it opens on a search box (regex ok,
+  matching name, family, kind, param keys and template names; a template
+  that matches shows under its workflow) and gives each row room for what
+  tells two workflows apart: its last picture, the outputs it has made, and
+  the checkpoints and LoRAs of its family on disk (`output_count` and
+  `models` on `GET /api/workflows`, §12), beside the family and kind badges
+  and when it last ran. Arrow keys and Enter choose, Escape closes.
 - Param panel rendered from the manifest: required params first, then
   optional, then each **section** the manifest lists (§4.2), then a
   collapsed **Advanced** section. A section's head is its label, the keys
@@ -2002,7 +2013,8 @@ table toggle** — small tiles, large tiles, table — stored per screen.
   "added". Rows show output count and last-used time; sorted by recent use,
   then count.
 - One popover component (326px) serves the LoRA picker, the models filter,
-  the use-in-workflow menu and the promote-to-sample target picker.
+  the use-in-workflow menu and the promote-to-sample target picker. The
+  workflow picker outgrew it and is a dialog (§11.2).
 
 - **Layout (§11.2).** Generate has three panes — the inputs, the media, the
   metadata — and the arrangement is the user's to pick, from a control whose
@@ -2219,7 +2231,7 @@ table toggle** — small tiles, large tiles, table — stored per screen.
 ## 12. HTTP API (app ↔ frontend)
 
 ```
-GET  /api/workflows                     list (latest versions): id, name, family, kind, category, params summary, source, last_job_at, last_output_id, image_param (the first `image` param's key, or null: what Reuse image lists, §10)
+GET  /api/workflows                     list (latest versions): id, name, family, kind, category, params summary, source, last_job_at, last_output_id, output_count (its outputs not deleted), models ({checkpoints, loras}: models of its family by class, `checkpoints` being the diffusion and other classes, `loras` null for a workflow with no `lora_list`; null without a family — what the workflow picker shows, §11.2), image_param (the first `image` param's key, or null: what Reuse image lists, §10)
 GET  /api/workflows/:id                 manifest + metadata (+ has_user_copy)
 GET  /api/workflows/:id/inputs          every literal input of api.json: [{node_id, node_type, node_title, input, value, type_hint}]
 PUT  /api/workflows/:id                 save manifest / ui+api json (bundled → creates the user copy); with

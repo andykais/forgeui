@@ -23,7 +23,7 @@ async function generate(page: import("@playwright/test").Page, prompt: string) {
   await page.goto("/generate");
   await expect(page.getByText("ComfyUI connected")).toBeVisible();
   await page.locator(".workflow-card").click();
-  await page.getByRole("button", { name: /^Stable Diffusion 1\.5 prompt/ }).click();
+  await page.getByRole("button", { name: /^Stable Diffusion 1\.5$/ }).click();
   await expect(page.locator('[data-panel-loading="false"]')).toBeVisible();
   await page.locator('[data-param="prompt"] textarea').fill(prompt);
   await page.getByLabel("Width").fill("256");

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FamilyBadge from "./FamilyBadge.svelte";
   import LayoutTemplate from "@lucide/svelte/icons/layout-template";
   import Search from "@lucide/svelte/icons/search";
   import X from "@lucide/svelte/icons/x";
@@ -12,32 +13,25 @@
   import MediaThumb from "./MediaThumb.svelte";
 
   /**
-   * The workflow picker as a dialog (design 1): a search box over every
+   * The workflow picker (§11.2): a dialog with a search box over every
    * workflow and template, each row with its last picture and what it has —
    * outputs made, checkpoints and LoRAs of its family.
    */
   interface Props {
     open: boolean;
+    /** The workflows it offers: the runnable ones, in the Workflows order. */
+    workflows: WorkflowSummary[];
     selected: string | null;
-    outputCounts: Record<string, number>;
     onclose: () => void;
     onpick: (workflow: WorkflowSummary) => void;
     onpicktemplate: (template: Template) => void;
   }
 
-  let { open, selected, outputCounts, onclose, onpick, onpicktemplate }: Props = $props();
+  let { open, workflows, selected, onclose, onpick, onpicktemplate }: Props = $props();
 
   let query = $state("");
 
-  const groups = $derived(
-    pickerGroups(
-      app.workflows,
-      app.templates,
-      { checkpoints: app.checkpoints, loras: app.loras },
-      outputCounts,
-      query,
-    ),
-  );
+  const groups = $derived(pickerGroups(workflows, app.templates, query));
   const shown = $derived(groups.reduce((n, group) => n + group.entries.length, 0));
 
   function thumb(outputId: string | null) {
@@ -79,7 +73,7 @@
         bind:value={query}
         use:focusOnMount
       />
-      <span class="mono dim count">{shown} of {app.workflows.length}</span>
+      <span class="mono dim count">{shown} of {workflows.length}</span>
       <button class="icon" aria-label="Close" onclick={onclose}><X size={14} /></button>
     </div>
     <div class="list scroll">
@@ -91,6 +85,7 @@
           <button
             class="option row-option"
             class:current={workflow.id === selected}
+            aria-label={workflow.name}
             onclick={() => onpick(workflow)}
           >
             <span class="thumb">
@@ -106,19 +101,18 @@
               <span class="mono dim counts">{describeCounts(entry.counts)}</span>
             </span>
             <span class="side">
-              {#if workflow.family}<span class="badge accent">{workflow.family}</span
-                >{/if}
+              <FamilyBadge family={workflow.family} />
               <span class="badge">{workflow.kind}</span>
               <span class="dim when">last run {relativeTime(workflow.last_job_at)}</span>
             </span>
           </button>
           {#each entry.templates as template (template.id)}
             <button
-              class="option row-option template"
+              class="option row-option template template-option"
               title={template.description ?? undefined}
               onclick={() => onpicktemplate(template)}
             >
-              <span class="thumb small">
+              <span class="thumb small template-thumb">
                 {#if template.last_output}
                   <MediaThumb
                     src={template.last_output.media_url}
@@ -255,12 +249,16 @@
     padding-left: 28px;
   }
 
+  /* Marks it as a template wherever the picture came from. */
   .template-mark {
     position: absolute;
-    right: 1px;
-    bottom: 1px;
+    right: 0;
+    bottom: 0;
     display: flex;
-    color: var(--text-3);
+    padding: 1px;
+    border-radius: 2px 0 0 0;
+    background: rgb(13 13 13 / 80%);
+    color: var(--text-2);
   }
 
   .text {

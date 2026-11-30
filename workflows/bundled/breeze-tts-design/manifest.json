@@ -1,7 +1,7 @@
 {
   "id": "breeze-tts-design",
   "name": "Breeze TTS (voice design)",
-  "family": null,
+  "family": "breeze-tts",
   "kind": "audio",
   "category": null,
   "description": "Speech in a voice you describe rather than one you supply. The description carries both the timbre and the delivery \u2014 \"an older man, warm, unhurried, faint Irish accent\" is as much an instruction as a voice.",

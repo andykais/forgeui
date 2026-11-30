@@ -134,6 +134,13 @@ export interface WorkflowSummary {
   error: string | null;
   last_job_at: number | null;
   last_output_id: string | null;
+  /** Its outputs not deleted (§12). */
+  output_count: number;
+  /**
+   * Models of its family by class; null without a family, and `loras` null
+   * for a workflow that takes none (§12).
+   */
+  models: { checkpoints: number; loras: number | null } | null;
   has_ui_json: boolean;
   /** The first `image` param's key: what Reuse image puts the picture in. */
   image_param: string | null;
@@ -618,6 +625,7 @@ export const FAMILIES = [
   "sd15",
   "ace-step",
   "ace-step-1.5",
+  "breeze-tts",
 ] as const;
 
 export interface FamilyCount {

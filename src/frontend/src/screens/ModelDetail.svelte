@@ -78,8 +78,8 @@
       await app.refreshModels();
       toasts.message(
         model.family === before
-          ? `Re-read it: still ${model.family}`
-          : `Re-read it: ${before} → ${model.family}`,
+          ? `Re-read it: still ${model.family.toUpperCase()}`
+          : `Re-read it: ${before.toUpperCase()} → ${model.family.toUpperCase()}`,
       );
     } catch (cause) {
       toasts.message(cause instanceof Error ? cause.message : "could not re-read it");

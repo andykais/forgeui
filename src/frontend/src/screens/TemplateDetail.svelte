@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FamilyBadge from "../components/FamilyBadge.svelte";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import { escapeGoesBack } from "../lib/back.ts";
@@ -249,7 +250,7 @@
             onclick={openWorkflow}
             >{template.workflow_name ?? template.workflow} <ArrowRight size={11} /></a
           >
-          {#if template.family}<span class="badge accent">{template.family}</span>{/if}
+          <FamilyBadge family={template.family} />
           {#if template.action === "upscale"}<span
               >· an upscale, first under its workflow in Reuse image</span
             >{/if}

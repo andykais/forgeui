@@ -1,9 +1,9 @@
 <script lang="ts">
+  import FamilyBadge from "../components/FamilyBadge.svelte";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import Grid2x2 from "@lucide/svelte/icons/grid-2x2";
   import Grid3x3 from "@lucide/svelte/icons/grid-3x3";
   import List from "@lucide/svelte/icons/list";
-  import LayoutTemplate from "@lucide/svelte/icons/layout-template";
   import { api } from "../api.ts";
   import { app, type ReuseTarget } from "../stores/app.svelte.ts";
   import { panel } from "../stores/panel.svelte.ts";
@@ -12,19 +12,16 @@
   import { clockTime, relativeTime } from "../lib/format.ts";
   import { afterRemoval } from "../lib/neighbour.ts";
   import { queuePosition } from "../lib/queue.ts";
-  import { describeValues } from "../lib/templates.ts";
   import type { Output, Template, TileSize } from "../types.ts";
   import { withoutMetadata } from "../types.ts";
   import LayoutPicker from "../components/LayoutPicker.svelte";
   import ParamPanel from "../components/params/ParamPanel.svelte";
-  import Popover from "../components/Popover.svelte";
   import Tile from "../components/Tile.svelte";
   import JobCard from "../components/JobCard.svelte";
   import Viewer from "../components/Viewer.svelte";
   import MediaTable from "../components/MediaTable.svelte";
   import MediaThumb from "../components/MediaThumb.svelte";
   import WorkflowDialog from "../components/WorkflowDialog.svelte";
-  import WorkflowDropdown from "../components/WorkflowDropdown.svelte";
   import { toasts } from "../stores/toasts.svelte.ts";
 
   /**
@@ -32,29 +29,17 @@
    * inside it, this session's results on the right, and a focused view that
    * keeps the panel and uses the same viewer layout as Gallery.
    */
+  /** The workflow picker (§11.2): a dialog over the whole screen. */
   let pickerOpen = $state(false);
-  /**
-   * Which workflow picker to show while two designs are compared:
-   * `?picker=dialog` or `?picker=dropdown`; anything else is the popover.
-   */
-  const pickerDesign = $derived(router.current.query.get("picker"));
-  let dialogOpen = $state(false);
-  let panelElement = $state<HTMLElement | null>(null);
-  /** Outputs per workflow, fetched when a picker opens. */
-  let outputCounts = $state<Record<string, number>>({});
 
-  function loadPickerData() {
+  /**
+   * Open the picker on fresh numbers: a template's thumbnail and a
+   * workflow's output count may have moved with the run that just finished.
+   */
+  function openPicker() {
+    pickerOpen = true;
     void app.refreshTemplates().catch(() => {});
-    void Promise.all(
-      app.workflows.map(async (workflow) => {
-        const count = await api.outputCount({ workflow: workflow.id }).catch(() => null);
-        return [workflow.id, count] as const;
-      }),
-    ).then((pairs) => {
-      outputCounts = Object.fromEntries(
-        pairs.filter((pair): pair is readonly [string, number] => pair[1] !== null),
-      );
-    });
+    void app.refreshWorkflows().catch(() => {});
   }
   let filter = $state<"all" | "active" | "done">("all");
   let following = $state(true);
@@ -134,30 +119,12 @@
 
   function pick(id: string) {
     pickerOpen = false;
-    dialogOpen = false;
     setQuery({ workflow: id });
   }
-
-  /**
-   * Each workflow's templates (§4.8), listed under it in the picker. One that
-   * no longer fits its workflow is left out: choosing it could only fail.
-   */
-  const templatesByWorkflow = $derived.by(() => {
-    const byWorkflow = new Map<string, Template[]>();
-    for (const template of app.templates) {
-      if (template.problems.length > 0) continue;
-      byWorkflow.set(template.workflow, [
-        ...(byWorkflow.get(template.workflow) ?? []),
-        template,
-      ]);
-    }
-    return byWorkflow;
-  });
 
   /** Choosing a template applies it: its workflow, filled as it says. */
   async function pickTemplate(template: Template) {
     pickerOpen = false;
-    dialogOpen = false;
     try {
       await panel.applyTemplate(template);
     } catch (cause) {
@@ -177,33 +144,6 @@
     if (!panel.canSubmit) return;
     void panel.submit();
   }
-
-  /**
-   * Grouped by family and kind, with the last output as the thumbnail.
-   *
-   * `workflows` already arrives in the order the Workflows screen was dragged
-   * into (§4.6), and both the groups and their contents follow it: a group
-   * sits where its best-placed member does. Sorting the group *keys*
-   * alphabetically instead meant a workflow dragged to the top still sat
-   * below every family whose name came earlier, so the drag appeared to do
-   * nothing. With nothing dragged the order is the list's own — by name —
-   * rather than by family name, which is the order the Workflows screen
-   * shows.
-   */
-  const grouped = $derived.by(() => {
-    const groups = new Map<string, typeof workflows>();
-    for (const workflow of workflows) {
-      // A workflow with no family is not an unfiled one: the speech
-      // workflows pick no model from the library at all, so the group is the
-      // kind by itself rather than "UNSET", which on a model means "nobody
-      // has filed this yet" and reads as something to go and fix.
-      const key = workflow.family
-        ? `${workflow.family} · ${workflow.kind}`
-        : workflow.kind;
-      groups.set(key, [...(groups.get(key) ?? []), workflow]);
-    }
-    return [...groups.entries()];
-  });
 
   function thumbnailFor(outputId: string | null): string | null {
     if (!outputId) return null;
@@ -434,41 +374,9 @@
     still being filled from the last job for this workflow: values applied
     while a field is being edited would fight the edit.
   -->
-  <section
-    class="panel scroll"
-    data-panel-loading={panel.loading}
-    bind:this={panelElement}
-  >
-    {#if pickerDesign === "dropdown"}
-      <div class="dropdown-wrap">
-        <WorkflowDropdown
-          selected={selectedWorkflow}
-          templateName={panel.template && panel.template.workflow === selectedWorkflow?.id
-            ? panel.template.name
-            : null}
-          {outputCounts}
-          fill={panelElement}
-          onopen={loadPickerData}
-          onpick={(workflow) => pick(workflow.id)}
-          onpicktemplate={pickTemplate}
-        />
-      </div>
-    {:else}
+  <section class="panel scroll" data-panel-loading={panel.loading}>
     <div class="card-wrap">
-      <button
-        class="workflow-card"
-        onclick={() => {
-          if (pickerDesign === "dialog") {
-            dialogOpen = true;
-            loadPickerData();
-            return;
-          }
-          pickerOpen = !pickerOpen;
-          // A template's thumbnail is the last thing it made, which may be
-          // the run that just finished.
-          if (pickerOpen) void app.refreshTemplates().catch(() => {});
-        }}
-      >
+      <button class="workflow-card" onclick={openPicker}>
         <span class="thumb">
           {#if thumbnailFor(selectedWorkflow?.last_output_id ?? null)}
             <MediaThumb
@@ -485,9 +393,7 @@
             {/if}
           </span>
           <span class="card-meta row">
-            {#if selectedWorkflow?.family}
-              <span class="badge accent">{selectedWorkflow.family}</span>
-            {/if}
+            <FamilyBadge family={selectedWorkflow?.family} />
             {#if selectedWorkflow}
               <span class="badge">{selectedWorkflow.kind}</span>
               <span class="dim"
@@ -498,73 +404,12 @@
         </span>
         <ChevronDown size={14} />
       </button>
-
-      <Popover open={pickerOpen} title="Workflows" onclose={() => (pickerOpen = false)}>
-        {#each grouped as [group, entries] (group)}
-          <div class="group label">{group}</div>
-          {#each entries as workflow (workflow.id)}
-            <button class="option" onclick={() => pick(workflow.id)}>
-              <span class="option-thumb">
-                {#if thumbnailFor(workflow.last_output_id)}
-                  <MediaThumb
-                    src={thumbnailFor(workflow.last_output_id)}
-                    kind={kindFor(workflow.last_output_id)}
-                  />
-                {/if}
-              </span>
-              <span class="option-text">
-                <span>{workflow.name}</span>
-                <span class="mono dim option-keys">
-                  {workflow.params.keys.join(" · ")}
-                </span>
-              </span>
-            </button>
-            <!-- The workflow's templates under it, smaller: a way into it, not another workflow. -->
-            {#each templatesByWorkflow.get(workflow.id) ?? [] as template (template.id)}
-              <button
-                class="option template-option"
-                title={template.description ?? undefined}
-                onclick={() => pickTemplate(template)}
-              >
-                <!--
-                  Its own last picture, or its workflow's until it has one: a
-                  template is a way into that workflow, and an empty square
-                  says nothing about either.
-                -->
-                <span class="option-thumb template-thumb">
-                  {#if template.last_output}
-                    <MediaThumb
-                      src={template.last_output.media_url}
-                      kind={template.last_output.kind}
-                    />
-                  {:else if thumbnailFor(workflow.last_output_id)}
-                    <MediaThumb
-                      src={thumbnailFor(workflow.last_output_id)}
-                      kind={kindFor(workflow.last_output_id)}
-                    />
-                  {/if}
-                  <span class="template-mark"><LayoutTemplate size={9} /></span>
-                </span>
-                <span class="option-text">
-                  <span class="template-name">{template.name}</span>
-                  <span class="mono dim option-keys">
-                    {describeValues(template.values, app.loras)}{template.ask.length > 0
-                      ? ` · asks ${template.ask.join(", ")}`
-                      : ""}
-                  </span>
-                </span>
-              </button>
-            {/each}
-          {/each}
-        {/each}
-      </Popover>
     </div>
-    {/if}
     <WorkflowDialog
-      open={dialogOpen}
+      open={pickerOpen}
+      {workflows}
       selected={selectedWorkflow?.id ?? null}
-      {outputCounts}
-      onclose={() => (dialogOpen = false)}
+      onclose={() => (pickerOpen = false)}
       onpick={(workflow) => pick(workflow.id)}
       onpicktemplate={pickTemplate}
     />
@@ -861,10 +706,6 @@
     padding: 10px;
   }
 
-  .dropdown-wrap {
-    padding: 10px 10px 2px;
-  }
-
   .workflow-card {
     display: flex;
     align-items: center;
@@ -901,87 +742,9 @@
     margin-top: 2px;
   }
 
-  .group {
-    padding: 8px 8px 2px;
-  }
-
-  .option {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    text-align: left;
-    background: transparent;
-    padding: 5px 7px;
-  }
-
-  .option:hover {
-    background: var(--control);
-  }
-
-  .option-thumb {
-    width: 26px;
-    height: 26px;
-    flex: 0 0 auto;
-    border-radius: var(--radius-control);
-    background: var(--control);
-    overflow: hidden;
-  }
-
-  .option-text {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    font-size: 12px;
-  }
-
-  /* A template sits under its workflow: indented, smaller, one level down. */
-  .template-thumb {
-    position: relative;
-    width: 20px;
-    height: 20px;
-  }
-
-  /* Marks it as a template wherever the picture came from. */
-  .template-mark {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    display: flex;
-    padding: 1px;
-    border-radius: 2px 0 0 0;
-    background: rgb(13 13 13 / 80%);
-    color: var(--text-2);
-  }
-
-  .template-option {
-    padding: 3px 7px 3px 41px;
-    gap: 6px;
-    color: var(--text-3);
-  }
-
-  .template-option .option-text {
-    font-size: 11px;
-  }
-
-  .template-option .template-name {
-    color: var(--text-2);
-  }
-
-  .template-option:hover .template-name {
-    color: var(--text);
-  }
-
   .card-template {
     color: var(--accent);
     font-size: 12px;
-  }
-
-  .option-keys {
-    font-size: 10px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   /* Sticky, because one click is one job (§11.2). */

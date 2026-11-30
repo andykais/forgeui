@@ -57,7 +57,7 @@
       open = !open;
     }}
   >
-    {prompt ? "SET FAMILY" : family}
+    <span class="family-name">{prompt ? "SET FAMILY" : family}</span>
     <ChevronDown size={11} />
   </button>
   <Popover
@@ -86,7 +86,7 @@
             pick(name);
           }}
         >
-          <span class="option-name mono">{name}</span>
+          <span class="option-name family-name">{name}</span>
           {#if counts}<span class="mono dim">{counts.get(name) ?? 0}</span>{/if}
         </button>
       {/each}
