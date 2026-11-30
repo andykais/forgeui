@@ -13,20 +13,20 @@ ComfyUI that `test:comfy` and `test:e2e:comfy` drive
 
 ## Read these first
 
-| Document                         | Why                                                                                                                                        |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `docs/DESIGN.md`                 | **Authoritative.** Architecture, schema (§7), API (§12), UI (§11). If your change disagrees with it, stop and ask rather than deviating.   |
-| `docs/PHASE-1-HANDOFF.md`        | What Phase 1 delivered and the decisions worth knowing.                                                                                    |
-| `docs/PHASE-2-HANDOFF.md`        | What Phase 2 delivered, what it looks like, and where Phase 3 picks up.                                                                    |
-| `docs/IMPLEMENT-PHASE-1.md`      | The Phase 1 work plan and its conventions.                                                                                                 |
-| `docs/IMPLEMENT-PHASE-2.md`      | The Phase 2 work plan, M5–M9. All of it is done; Phase 3 has no plan document yet.                                                         |
-| `docs/HARDWARE-CHECKLIST.md`     | What running against a real ComfyUI proves, how to run it, and what it does not cover.                                                     |
-| `docs/MOCK-REVISIONS.md`         | Decided changes to the mocks; overrides the frames in `docs/mocks/`.                                                                       |
-| `docs/DESIGN-MODEL-SELECTION.md` | **Proposal, not decided.** One model picker across `checkpoints`/`diffusion_models`/`unet`/`Stable-Diffusion`; revises §8.2.               |
-| `docs/DESIGN-AGENT-LOOP.md`      | An LLM drives ForgeUI through `forge mcp`, and they take turns with the GPU. The bridge is built; the batch API and job `origin` are not.  |
-| `docs/MCP-BRIDGE.md`             | Runbook: wiring `forge mcp`, llama-swap or Strata, and a harness together.                                                                 |
-| `docs/DESIGN-MODEL-IMPORT.md`    | `forge models`, the `import/` drop folder, and `source` provenance on imported media. The backend is built; the model page's panel is not. |
-| `docs/DESIGN-LLM-BACKENDS.md`    | `forge mcp` hands the GPU to llama-swap or Strata, chosen by a flag. Built, but for the optional load gate (§5).                           |
+| Document                         | Why                                                                                                                                             |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/DESIGN.md`                 | **Authoritative.** Architecture, schema (§7), API (§12), UI (§11). If your change disagrees with it, stop and ask rather than deviating.        |
+| `docs/PHASE-1-HANDOFF.md`        | What Phase 1 delivered and the decisions worth knowing.                                                                                         |
+| `docs/PHASE-2-HANDOFF.md`        | What Phase 2 delivered, what it looks like, and where Phase 3 picks up.                                                                         |
+| `docs/IMPLEMENT-PHASE-1.md`      | The Phase 1 work plan and its conventions.                                                                                                      |
+| `docs/IMPLEMENT-PHASE-2.md`      | The Phase 2 work plan, M5–M9. All of it is done; Phase 3 has no plan document yet.                                                              |
+| `docs/HARDWARE-CHECKLIST.md`     | What running against a real ComfyUI proves, how to run it, and what it does not cover.                                                          |
+| `docs/MOCK-REVISIONS.md`         | Decided changes to the mocks; overrides the frames in `docs/mocks/`.                                                                            |
+| `docs/DESIGN-MODEL-SELECTION.md` | **Proposal, not decided.** One model picker across `checkpoints`/`diffusion_models`/`unet`/`Stable-Diffusion`; revises §8.2.                    |
+| `docs/DESIGN-AGENT-LOOP.md`      | An LLM drives ForgeUI through `forge mcp`, and they take turns with the GPU. The bridge is built; the batch API and job `origin` are not.       |
+| `docs/MCP-BRIDGE.md`             | Runbook: wiring `forge mcp`, llama-swap or Strata, and a harness together.                                                                      |
+| `docs/DESIGN-MODEL-IMPORT.md`    | `forge models`, the `import/` drop folder, and `source` provenance on imported media. The backend is built; the model page's panel is not.      |
+| `docs/DESIGN-LLM-BACKENDS.md`    | `forge mcp` hands the GPU to llama-swap or Strata, chosen by a flag. Built, but for the optional load gate (§5).                                |
 | `docs/DESIGN-DOWNLOAD-QUEUE.md`  | **Proposal, not decided.** A `/downloads` page to order links and read results; `forge models --queue` runs them. Revises §3.2 of MODEL-IMPORT. |
 
 ## Layout

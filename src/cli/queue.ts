@@ -152,7 +152,7 @@ export async function runQueue(
     root: join(options.base.paths.imports, "queue"),
   });
   const who = {
-    host: options.host ?? Deno.hostname(),
+    host: options.host ?? hostname(),
     pid: options.pid ?? Deno.pid,
   };
   const summary: QueueSummary = { ran: 0, succeeded: 0, skipped: 0, failed: 0 };
@@ -321,3 +321,16 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 export type { EntryStatus };
+
+/**
+ * Which machine a run is on, for the page. `forge` is not granted sys access,
+ * so the environment's name is the fallback, then nothing in particular.
+ */
+function hostname(): string {
+  try {
+    return Deno.hostname();
+  } catch {
+    return Deno.env.get("HOSTNAME") ?? Deno.env.get("COMPUTERNAME") ??
+      "unknown";
+  }
+}
