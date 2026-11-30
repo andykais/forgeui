@@ -1766,13 +1766,14 @@ table toggle** — small tiles, large tiles, table — stored per screen.
   VAEs / other classes — not one per folder. The four folders that hold a
   model you can generate with (`checkpoints`, `Stable-Diffusion`,
   `diffusion_models`, `unet`, §8.2) are one tab, because looking through four
-  of them for one model is four times the work. Under the tabs, when a class
-  pools more than one folder, a row of folder chips (`All` + each folder key)
-  narrows to one of them; the family chips sit below that, so each row down
-  narrows further. Both views take the keyboard (§11.4): the tiles walk left
+  of them for one model is four times the work. *Amended:* there is no row
+  of folder chips under the tabs any more — nobody needed to narrow to one
+  folder, and the search already matches a model's path under its folder and
+  its filename. The family chips sit under the tabs. The toolbar (search,
+  tags, Show hidden, sort, view, Rescan) is one row above both. Both views take the keyboard (§11.4): the tiles walk left
   and right, because an `auto-fill` grid has no column count to step by
   without measuring it, and the table walks up and down, one model to a
-  line. Enter opens the highlight, Esc drops it. Both are URL params (`?class=`, `?kind=`). Tiles or table
+  line. Enter opens the highlight, Esc drops it. Both are URL params (`?class=`, `?family=`); `GET /api/models` still takes `kind`. Tiles or table
   of cards with
   thumbnail (chosen sample → most recent output → empty plate), display name,
   family badge (or an inline SET FAMILY control when unset), count of outputs

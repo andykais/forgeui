@@ -13,6 +13,7 @@
   import { panel } from "../stores/panel.svelte.ts";
   import { toasts } from "../stores/toasts.svelte.ts";
   import { bytes, relativeTime } from "../lib/format.ts";
+  import { classLabel } from "../lib/models.ts";
   import type { ModelDetail, Output, Sample } from "../types.ts";
   import FamilyPicker from "../components/FamilyPicker.svelte";
   import SamplesStrip from "../components/SamplesStrip.svelte";
@@ -509,8 +510,14 @@
     <nav class="crumbs mono dim">
       <button onclick={() => navigate("/models")}>Models</button>
       <span>/</span>
-      <button onclick={() => navigate(`/models?kind=${model?.kind}`)}>
-        {model.kind}
+      <!-- Back to its class's tab: the Models page lists by class, not folder. -->
+      <button
+        onclick={() =>
+          navigate(
+            model?.class === "diffusion" ? "/models" : `/models?class=${model?.class}`,
+          )}
+      >
+        {classLabel(model.class)}
       </button>
       <span>/</span>
       <span class="here">{model.display_name}</span>

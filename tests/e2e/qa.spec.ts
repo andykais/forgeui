@@ -366,7 +366,7 @@ test("Models", async ({ page }) => {
     const body = await (await page.request.get("/api/models?class=lora")).json();
     const hash = body.models?.find((model: { hash: string | null }) => model.hash)?.hash;
     if (!hash) throw new Error("no hashed LoRA in /api/models");
-    const search = page.getByPlaceholder(/Search models/);
+    const search = page.getByPlaceholder(/Search by name/);
     await search.fill(`sha256:${hash.slice(0, 10)}`);
     await search.press("Enter");
     await expect(page.locator(".count")).toContainText("1 model");

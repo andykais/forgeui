@@ -279,7 +279,7 @@ test("scan, hash, then find a generation from the model that made it", async ({
 
   // The sample is on the model page, and can become its thumbnail (§8.3).
   await page.keyboard.press("Escape");
-  await page.goto("/models?kind=loras");
+  await page.goto("/models?class=lora");
   await page.getByText("Film grain 35mm").first().click();
   await expect(page.getByText("Samples")).toBeVisible();
   const sample = page.locator("figure").first();
