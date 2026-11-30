@@ -85,3 +85,11 @@ Deno.test("--overwrite is said back as it would be typed", () => {
     "--overwrite=samples",
   );
 });
+
+Deno.test("--overwrite=model is --overwrite=models", () => {
+  assertEquals(parseOverwrite("model"), parseOverwrite("models"));
+  assertEquals(
+    overwriteFlag(parseOverwrite("imported,model")!),
+    "--overwrite=imported,models",
+  );
+});

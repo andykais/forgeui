@@ -1544,12 +1544,13 @@ Deno.test("a second run for the same model asks nothing and writes nothing", asy
         said,
         "skipped CyberRealistic · v9.0: an earlier run",
       );
+      assertStringIncludes(said, "already has everything this run asks for");
       assertStringIncludes(
         said,
         "earlier result: fetched, waiting for the app",
       );
-      assertStringIncludes(said, "to try again: forge models ");
-      assertStringIncludes(said, "--overwrite");
+      assertStringIncludes(said, "to fetch it again: forge models ");
+      assertStringIncludes(said, "--overwrite=metadata");
     }
     // Untouched, not rewritten with the same content.
     assertEquals(
@@ -1666,18 +1667,15 @@ Deno.test("a rate limit is recorded as one, and said as one next time", async ()
     assertStringIncludes(note, "hourly API limit");
     assertStringIncludes(note, "retry after 2640");
 
-    const lines: string[] = [];
-    const again = await runner(h)(
-      { sha256checksum: h.hash },
-      (line) => lines.push(line),
-    );
-    assertEquals(again.existing?.failure, "rate-limited");
-    assertStringIncludes(
-      lines.join("\n"),
-      "earlier result: it failed (rate-limited)",
-    );
-    // A limit lifts: the message says nothing was retried, not that it failed.
-    assertStringIncludes(lines.join("\n"), "has not been tried yet");
+    // A limit lifts, so the next run asks again rather than skipping: only
+    // a not-found stands in the way (DESIGN-DOWNLOAD-QUEUE §3).
+    const before = h.fake.requests.length;
+    const again = await runner(h)({ sha256checksum: h.hash }).catch((
+      cause,
+    ) => cause);
+    assert(h.fake.requests.length > before, "it should have asked again");
+    assert(again instanceof LookupError);
+    assertEquals(again.kind, "rate-limited");
   }, { noLocalFile: true });
 });
 
@@ -1695,10 +1693,8 @@ Deno.test("an earlier failure is reported as history, not as this run's error", 
       join(dir, "error.txt"),
       "when: 2026-09-20T09:30:00Z\n" +
         `command: forge models --sha256checksum ${h.hash}\n` +
-        "failure: needs-login\n\n" +
-        "this model needs a Civitai login to download. Put a key from " +
-        "civitai.com/user/account in config.yaml as import.civitai_token, or " +
-        "set CIVITAI_TOKEN.\n",
+        "failure: not-found\n\n" +
+        "neither Civitai nor the archive knows the hash\n",
     );
 
     const before = h.fake.requests.length;
@@ -1715,11 +1711,10 @@ Deno.test("an earlier failure is reported as history, not as this run's error", 
     assertStringIncludes(first!, "skipped");
     assertStringIncludes(first!, "an earlier run on 2026-09-20 09:30:00 UTC");
     assertStringIncludes(first!, "without --overwrite");
-    assertEquals(first!.includes("login"), false, first);
+    assertEquals(first!.includes("knows"), false, first);
     const said = rest.join("\n");
-    assertStringIncludes(said, "earlier result: it failed (needs-login)");
-    assertStringIncludes(said, "its error: this model needs a Civitai login");
-    assertStringIncludes(said, "has not been tried yet");
+    assertStringIncludes(said, "earlier result: the lookup found nothing");
+    assertStringIncludes(said, "its error: neither Civitai nor the archive");
     // What this run asked for is named as not done, and the retry is the
     // run's own command with --overwrite added.
     assertStringIncludes(said, "not fetched this time: up to 3 samples");
@@ -1728,6 +1723,32 @@ Deno.test("an earlier failure is reported as history, not as this run's error", 
       `to try again: forge models --sha256checksum ${h.hash} ` +
         "--download-samples 3 --overwrite",
     );
+  }, { noLocalFile: true });
+});
+
+/**
+ * The report this was first written for: a download that needed a Civitai
+ * login, then a re-run with a token set that printed the old login error as
+ * this run's. Now a failure that may have changed since is simply tried
+ * again, and a success clears it.
+ */
+Deno.test("an earlier failure other than not-found is tried again", async () => {
+  await withCli(async (h) => {
+    const dir = join(h.paths.imports, "fetched", "failure", h.hash);
+    await Deno.mkdir(dir, { recursive: true });
+    await Deno.writeTextFile(
+      join(dir, "error.txt"),
+      "when: 2026-09-20T09:30:00Z\n" +
+        `command: forge models --sha256checksum ${h.hash}\n` +
+        "failure: needs-login\n\n" +
+        "this model needs a Civitai login to download.\n",
+    );
+    const before = h.fake.requests.length;
+    const again = await runner(h)({ sha256checksum: h.hash });
+    assert(h.fake.requests.length > before, "it should have asked");
+    assert(again.batch !== null);
+    assertEquals(again.existing, undefined);
+    assert(!(await exists(dir)), "the old failure should be gone");
   }, { noLocalFile: true });
 });
 
@@ -1808,10 +1829,10 @@ async function editBatch(
   await Deno.writeTextFile(join(dir, "model.json"), JSON.stringify(batch));
 }
 
-Deno.test("--overwrite naming one place leaves the other's results alone", async () => {
+Deno.test("a second run fetches the samples an imported model is missing", async () => {
   await withCli(async (h) => {
     const run = runner(h);
-    const imported = await markImported(
+    let imported = await markImported(
       h,
       (await run({ sha256checksum: h.hash })).dir,
     );
@@ -1819,38 +1840,132 @@ Deno.test("--overwrite naming one place leaves the other's results alone", async
       batch.model.display_name = "As imported";
     });
 
-    // A scope reaching only fetched/ does not touch what the app imported,
-    // and asks nothing to find that out.
+    // The model and its metadata are here and its samples are not: the
+    // samples are fetched, with no --overwrite, and the metadata the app
+    // applied is kept.
     const lines: string[] = [];
-    const before = h.fake.requests.length;
-    const skipped = await run({
+    const filled = await run({ sha256checksum: h.hash, downloadSamples: 1 }, (
+      line,
+    ) => lines.push(line));
+    let batch = await readBatch(filled.dir);
+    assertEquals(batch.samples?.length, 1);
+    assertEquals(batch.overwrite_samples, undefined);
+    assertEquals(batch.overwrite, false);
+    assertEquals(batch.model.display_name, "As imported");
+    assertEquals(filled.kept, ["metadata"]);
+    assertEquals(filled.fetched, ["samples"]);
+    assertStringIncludes(lines.join("\n"), "kept          metadata");
+    imported = await markImported(h, filled.dir);
+
+    // As many as asked for are here now: nothing is asked.
+    let before = h.fake.requests.length;
+    const enough = await run({ sha256checksum: h.hash, downloadSamples: 1 });
+    assertEquals(h.fake.requests.length, before);
+    assertEquals(enough.existing?.state, "imported");
+    assertEquals(enough.kept, ["metadata", "samples"]);
+
+    // A scope that does not reach imported/ replaces nothing there either.
+    before = h.fake.requests.length;
+    const scoped = await run({
       sha256checksum: h.hash,
       downloadSamples: 1,
       overwrite: parseOverwrite("fetched,samples"),
-    }, (line) => lines.push(line));
+    });
     assertEquals(h.fake.requests.length, before);
-    assertEquals(skipped.existing?.state, "imported");
-    const said = lines.join("\n");
-    assertStringIncludes(
-      said,
-      "--overwrite=fetched,samples does not reach imported/, where it is.",
-    );
-    assertStringIncludes(said, "--download-samples 1 --overwrite=samples");
+    assertEquals(scoped.batch, null);
 
-    // Naming imported samples fetches the samples, marks them to replace
-    // what the app has, and keeps the metadata the app applied.
-    const result = await run({
+    // One more than is here: only the new one is downloaded, numbered
+    // after nothing (the imported ones are in the sample store, not here).
+    const more = await run({ sha256checksum: h.hash, downloadSamples: 2 });
+    batch = await readBatch(more.dir);
+    assertEquals(batch.samples?.length, 1);
+    assertEquals(
+      batch.samples![0]!.source?.url === (await readBatch(imported))
+        .samples![0]!.source?.url,
+      false,
+      "the sample already imported is not downloaded again",
+    );
+
+    // Naming imported samples replaces them, and says so to ingest — once
+    // there is nothing waiting in fetched/, which the scope does not name.
+    await markImported(h, more.dir);
+    const replaced = await run({
       sha256checksum: h.hash,
       downloadSamples: 1,
       overwrite: parseOverwrite("imported,samples"),
     });
-    const batch = await readBatch(result.dir);
+    batch = await readBatch(replaced.dir);
     assertEquals(batch.samples?.length, 1);
     assertEquals(batch.overwrite_samples, true);
-    assertEquals(batch.overwrite, false);
-    assertEquals(batch.model.display_name, "As imported");
-    assertEquals(result.kept, ["metadata"]);
   });
+});
+
+Deno.test("a waiting batch's samples are topped up, and a short source writes nothing", async () => {
+  await withCli(async (h) => {
+    const run = runner(h);
+    const first = await run({ sha256checksum: h.hash, downloadSamples: 1 });
+    const written = await readBatch(first.dir);
+    assertEquals(written.samples?.length, 1);
+
+    // Two asked, one here: one more, numbered after it, and the first
+    // carried over as it was.
+    const second = await run({ sha256checksum: h.hash, downloadSamples: 2 });
+    let batch = await readBatch(second.dir);
+    assertEquals(batch.samples?.map((s) => s.file), [
+      "samples/0001.jpeg",
+      "samples/0002.jpeg",
+    ]);
+    assertEquals(batch.samples![0], written.samples![0]);
+    assertEquals(h.fake.matching("/api/download/").length, 0);
+
+    // The source has only these two (no gallery): asking for three looks
+    // and finds nothing new, and leaves the batch as it was.
+    const lines: string[] = [];
+    const third = await run(
+      { sha256checksum: h.hash, downloadSamples: 3 },
+      (line) => lines.push(line),
+    );
+    assertEquals(third.nothingNew, true);
+    assertEquals(third.batch, null);
+    assertStringIncludes(lines.join("\n"), "beyond the 2 already here");
+    batch = await readBatch(second.dir);
+    assertEquals(batch.samples?.length, 2);
+  });
+});
+
+Deno.test("--download-model fetches the weights a batch is missing, and only them", async () => {
+  await withCli(async (h) => {
+    const run = runner(h);
+    const config = {
+      ...h.config,
+      import: { ...h.config.import, civitai_cli: null },
+    };
+    await run({ sha256checksum: h.hash, downloadSamples: 1 });
+    const images = h.fake.matching("/img/").length;
+    const result = await run({
+      sha256checksum: h.hash,
+      downloadSamples: 1,
+      downloadModel: true,
+      config,
+    });
+    assertEquals(result.fetched, ["models"]);
+    assertEquals(result.kept, ["metadata", "samples"]);
+    assertEquals(h.fake.matching("/img/").length, images, "no sample again");
+    const batch = await readBatch(result.dir);
+    assertEquals(batch.files?.length, 1);
+    assertEquals(batch.samples?.length, 1);
+
+    // Everything is here now.
+    const before = h.fake.requests.length;
+    const again = await run({
+      sha256checksum: h.hash,
+      downloadSamples: 1,
+      downloadModel: true,
+      config,
+    });
+    assertEquals(h.fake.requests.length, before);
+    assertEquals(again.kept, ["metadata", "samples", "models"]);
+  }, { noLocalFile: true });
 });
 
 Deno.test("a waiting batch keeps the parts --overwrite does not name", async () => {
@@ -1887,10 +2002,7 @@ Deno.test("a waiting batch keeps the parts --overwrite does not name", async () 
       "weights",
     );
     assertEquals(samples.kept, ["metadata", "models"]);
-    assertStringIncludes(
-      lines.join("\n"),
-      "not fetched: models, which --overwrite=samples does not name",
-    );
+    assertStringIncludes(lines.join("\n"), "kept          metadata, models");
 
     // Metadata only: the lookup's answer again, and the samples and weights
     // carried over as they were.
@@ -1925,10 +2037,23 @@ Deno.test("another version of the same model is another file", async () => {
 
 Deno.test("a link nothing here recorded is still stopped before anything is written", async () => {
   await withCli(async (h) => {
-    // Another machine sharing this folder imported it; nothing here says
-    // which link it was. The lookup runs — and then nothing is downloaded.
+    // Another machine sharing this folder imported it, with its samples;
+    // nothing here says which link it was. The lookup runs — and then
+    // nothing is downloaded, because nothing is missing.
     const elsewhere = join(h.paths.imports, "imported", "success", h.hash);
     await Deno.mkdir(elsewhere, { recursive: true });
+    await Deno.writeTextFile(
+      join(elsewhere, "model.json"),
+      JSON.stringify({
+        format: 1,
+        model: { sha256: h.hash, display_name: "CyberRealistic" },
+        samples: [1, 2, 3, 4].map((n) => ({
+          file: `samples/000${n}.png`,
+          kind: "image",
+          source: { kind: "civitai", url: `https://example.test/${n}` },
+        })),
+      }),
+    );
     const result = await runner(h)({
       url: "https://civitai.red/models/15003?modelVersionId=501240",
       downloadSamples: 4,

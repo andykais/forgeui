@@ -47,10 +47,17 @@ import {
   type Existing,
   findExisting,
   label,
-  recordsFor,
   type Wanted,
   wantedFromUrl,
 } from "./existing.ts";
+import {
+  decide,
+  type Decision,
+  describeHere,
+  fetching,
+  type OnRecord,
+  type Plan,
+} from "./needs.ts";
 import {
   allows,
   type Overwrite,
@@ -113,6 +120,13 @@ export interface ModelsCommandResult {
    * ask for it.
    */
   kept?: OverwritePart[];
+  /** What this run downloaded: the parts it found missing, or replaced. */
+  fetched?: OverwritePart[];
+  /**
+   * Only samples were missing, and the source had none beyond those already
+   * here: nothing was written.
+   */
+  nothingNew?: boolean;
 }
 
 export class UsageError extends Error {
@@ -205,22 +219,22 @@ export async function runModels(
 
   const layout = importLayout(options.paths.imports);
 
-  // Without `--overwrite`, a checksum anywhere in the import folder is left
-  // alone — fetched, not found, imported, refused — and found without asking
-  // the network where that is possible: re-running a list of commands costs
-  // nothing for the ones already done (§3.2). With a scope, it is left alone
-  // when any place it is recorded is one the scope does not name.
+  // A run fetches the parts the import folder lacks and keeps the ones it
+  // has, unless `--overwrite` names them; a run that would keep everything
+  // asks nothing, found offline where that is possible, so re-running a list
+  // of commands costs nothing for the ones already done (§3.2, as revised by
+  // DESIGN-DOWNLOAD-QUEUE §3).
   const overwrite = toOverwrite(options.overwrite ?? null);
+  const asked = askedFor(options);
+  let decision: Decision | null = null;
   {
     const wanted = wantedFor(options, localHash);
     const have = wanted === null
       ? null
       : await findExisting(options.paths, wanted);
-    const blocked = have === null
-      ? null
-      : await blocking(options.paths, have.hash, overwrite);
-    if (blocked !== null) {
-      return alreadyDone(blocked, askedFor(options), say, overwrite);
+    if (have !== null) {
+      decision = await decide(options.paths, have.hash, asked, overwrite);
+      if (!decision.go) return alreadyDone(decision, asked, say, overwrite);
     }
   }
 
@@ -250,21 +264,14 @@ export async function runModels(
   // A link nothing here had recorded, for a checksum the folder has anyway —
   // fetched on another machine sharing it, say. The lookup could not be
   // saved, but the samples, the weights and the batch can.
-  const blocked = await blocking(options.paths, sha256, overwrite);
-  if (blocked !== null) {
-    return alreadyDone(blocked, askedFor(options), say, overwrite);
+  if (decision === null || !decision.go) {
+    decision = await decide(options.paths, sha256, asked, overwrite);
+    if (!decision.go) return alreadyDone(decision, asked, say, overwrite);
   }
-
-  // What this run replaces, and what it keeps of what is there (§3.2). A
-  // part is fetched again only where the scope names it and the run asks for
-  // it; otherwise the waiting batch's copy is carried into the new one, and
-  // an imported model's is left as the app has it.
-  const earlier = await carriedFrom(options.paths, sha256);
-  const may = (part: OverwritePart) =>
-    !earlier.any || overwrite === null || overwrite.parts.has(part);
-  const newMetadata = may("metadata");
-  const getSamples = options.downloadSamples > 0 && may("samples");
-  const getWeights = options.downloadModel && may("models");
+  const { plan, on: earlier } = decision;
+  const newMetadata = plan.metadata !== "keep";
+  const getSamples = plan.samples === "fetch" || plan.samples === "replace";
+  const getWeights = plan.models === "fetch" || plan.models === "replace";
 
   const batch: ImportBatch = {
     format: IMPORT_FORMAT,
@@ -294,12 +301,13 @@ export async function runModels(
     samples: [],
   };
   const kept: OverwritePart[] = [];
-  // The metadata the scope does not name: the waiting batch's, or what the
-  // app applied — never the lookup's, however much newer.
-  if (!newMetadata && earlier.metadata !== null) {
-    batch.model = earlier.metadata.model;
-    batch.source = earlier.metadata.source ?? null;
-    batch.civitai = earlier.metadata.civitai ?? null;
+  // The metadata this run keeps: the waiting batch's, or what the app
+  // applied — never the lookup's, however much newer.
+  const earlierMetadata = (earlier.waiting ?? earlier.applied)?.batch ?? null;
+  if (!newMetadata && earlierMetadata !== null) {
+    batch.model = earlierMetadata.model;
+    batch.source = earlierMetadata.source ?? null;
+    batch.civitai = earlierMetadata.civitai ?? null;
     batch.overwrite = earlier.waiting?.batch.overwrite === true;
     kept.push("metadata");
   }
@@ -313,26 +321,19 @@ export async function runModels(
     files: 0,
   };
 
-  // Asked for, and not fetched because the scope leaves it as it is.
-  const held = [
-    ...(options.downloadSamples > 0 && !getSamples ? ["samples"] : []),
-    ...(options.downloadModel && !getWeights ? ["models"] : []),
-  ];
-  const heldNote = held.length > 0 && overwrite !== null
-    ? `not fetched: ${held.join(" and ")}, which ${
-      overwriteFlag(overwrite)
-    } does not name, so what ${
-      earlier.waiting !== null ? "the waiting batch" : "the app"
-    } has is kept`
-    : null;
-
   if (options.dryRun) {
     for (const line of summarize(found)) say(line);
     if (getSamples) {
-      say(`  samples       up to ${options.downloadSamples}`);
+      say(
+        plan.samples === "fetch" && earlier.samples.urls.size > 0
+          ? `  samples       up to ${plan.newSamples} more, beside the ${earlier.samples.urls.size} already here`
+          : `  samples       up to ${plan.newSamples}`,
+      );
     }
     if (getWeights) say(`  weights       would be downloaded`);
-    if (heldNote !== null) say(heldNote);
+    if (kept.length > 0 || plan.samples === "keep" || plan.models === "keep") {
+      say(`  kept          ${keptParts(plan).join(", ")}, already here`);
+    }
     say(`would write ${dir}`);
     return result;
   }
@@ -342,32 +343,68 @@ export async function runModels(
   const staging = join(layout.staging, ulid());
   await Deno.mkdir(staging, { recursive: true });
   try {
+    // The waiting batch's samples come along unless this run replaces them;
+    // new ones are numbered after them and never repeat a link already here.
+    const carried = plan.samples !== "replace" &&
+        earlier.waiting?.batch.samples?.length
+      ? earlier.waiting.batch.samples
+      : [];
+    if (carried.length > 0) {
+      await carry(earlier.waiting!.dir, staging, carried.map((s) => s.file));
+      batch.samples = [...carried];
+      if (earlier.waiting!.batch.overwrite_samples === true) {
+        batch.overwrite_samples = true;
+      }
+    }
     if (getSamples) {
       const { samples, skipped, showcase } = await fetchSamples({
         client,
         found,
         staging,
-        limit: options.downloadSamples,
+        limit: plan.newSamples,
+        known: plan.samples === "fetch" ? earlier.samples.urls : new Set(),
+        firstIndex: highestIndex(carried),
         say,
       });
-      batch.samples = samples;
+      batch.samples = [...carried, ...samples];
       result.samples = samples.length;
       result.skipped = skipped;
       result.showcase = showcase;
       // Replacing what the app imported from the same links is the scope's
       // to say, not the fetch's (§7.2).
-      if (allows(overwrite, "imported", "samples")) {
+      if (
+        plan.samples === "replace" && allows(overwrite, "imported", "samples")
+      ) {
         batch.overwrite_samples = true;
       }
-    } else if (earlier.waiting?.batch.samples?.length) {
-      const samples = earlier.waiting.batch.samples;
-      await carry(earlier.waiting.dir, staging, samples.map((s) => s.file));
-      batch.samples = samples;
-      if (earlier.waiting.batch.overwrite_samples === true) {
-        batch.overwrite_samples = true;
-      }
-      result.samples = samples.length;
+    } else if (carried.length > 0) {
+      result.samples = carried.length;
+    }
+    if (plan.samples === "keep" || (!getSamples && carried.length > 0)) {
       kept.push("samples");
+    }
+
+    // Only the samples were missing, and the source has no more than are
+    // here already: there is nothing to write.
+    if (
+      getSamples && result.samples === 0 && !getWeights && !newMetadata
+    ) {
+      await Deno.remove(staging, { recursive: true }).catch(() => {});
+      const count = earlier.samples.urls.size;
+      say(
+        `nothing new for ${label(existingLabel(batch)) || sha256}: the ` +
+          `source has no samples beyond the ${count} already here`,
+      );
+      return {
+        dir,
+        batch: null,
+        samples: 0,
+        skipped: result.skipped,
+        files: 0,
+        kept: keptParts(plan),
+        fetched: [],
+        nothingNew: true,
+      };
     }
 
     if (getWeights) {
@@ -420,7 +457,11 @@ export async function runModels(
   await Deno.remove(join(layout.fetched.failure, sha256), { recursive: true })
     .catch(() => {});
 
+  if (plan.models === "keep" && !kept.includes("models")) kept.push("models");
   result.kept = kept;
+  result.fetched = fetching(plan).filter((part) =>
+    part !== "samples" || result.samples > 0
+  );
   for (const line of summarize(found)) say(line);
   if (kept.length > 0) {
     say(
@@ -431,10 +472,13 @@ export async function runModels(
       }`,
     );
   }
-  if (heldNote !== null) say(heldNote);
   if (getSamples) {
     say(
       `  samples       ${result.samples}${
+        plan.samples === "fetch" && earlier.samples.urls.size > 0
+          ? ` more, beside the ${earlier.samples.urls.size} already here`
+          : ""
+      }${
         result.samples > 0
           ? ` (${result.showcase ?? 0} from the model page, ${
             result.samples - (result.showcase ?? 0)
@@ -503,22 +547,32 @@ function huggingFace(client: CivitaiClient): HuggingFaceClient {
  * happened is that nothing was asked.
  */
 function alreadyDone(
-  have: Existing,
+  decision: Extract<Decision, { go: false }>,
   asked: { samples: number; model: boolean; command: string },
   say: (line: string) => void,
   overwrite: Overwrite | null,
 ): ModelsCommandResult {
+  const have = decision.record;
   const what = label(have) || have.hash;
   const on = have.when
     ? ` on ${have.when.replace("T", " ").replace(/Z$/, " UTC")}`
     : "";
   const place = placeOf(have.state);
-  say(
-    `skipped ${what}: an earlier run${on} already has a result for it, and ` +
-      (overwrite === null
-        ? `without --overwrite it is not asked again.`
-        : `${overwriteFlag(overwrite)} does not reach ${place}/, where it is.`),
-  );
+  if (decision.why === "complete") {
+    say(
+      `skipped ${what}: an earlier run${on} already has everything this ` +
+        `run asks for (${describeHere(decision.on)}), so nothing is fetched.`,
+    );
+  } else {
+    say(
+      `skipped ${what}: an earlier run${on} already has a result for it, ` +
+        "and " +
+        (overwrite === null
+          ? `without --overwrite it is not asked again.`
+          : `${overwriteFlag(overwrite)} does not reach ${place}/, where ` +
+            "it is."),
+    );
+  }
   switch (have.state) {
     case "fetched":
       say(`  earlier result: fetched, waiting for the app to import it`);
@@ -538,14 +592,6 @@ function alreadyDone(
       );
       if (have.reason) say(`    its error: ${have.reason}`);
       say(`    ${join(have.dir, "error.txt")}`);
-      // The one earlier result that may no longer be true: a login set since,
-      // a limit that has lifted, a server back up. Nothing here tried again.
-      if (have.failure !== null && have.failure !== "not-found") {
-        say(
-          `  this run did not contact anything, so a token or setting changed ` +
-            `since then has not been tried yet.`,
-        );
-      }
       break;
     case "import-failed":
       say(`  earlier result: fetched, and the app refused to import it`);
@@ -553,15 +599,19 @@ function alreadyDone(
       say(`    ${join(have.dir, "error.txt")}`);
       break;
   }
-  // What this run asked for that it is not doing, said rather than dropped.
-  const skipped = [
-    ...(asked.samples > 0 ? [`up to ${asked.samples} samples`] : []),
-    ...(asked.model ? ["the model file"] : []),
-  ];
-  if (skipped.length > 0) {
-    say(`  not fetched this time: ${skipped.join(" and ")}.`);
+  if (decision.why === "failed") {
+    // What this run asked for that it is not doing, said rather than dropped.
+    const skipped = [
+      ...(asked.samples > 0 ? [`up to ${asked.samples} samples`] : []),
+      ...(asked.model ? ["the model file"] : []),
+    ];
+    if (skipped.length > 0) {
+      say(`  not fetched this time: ${skipped.join(" and ")}.`);
+    }
+    say(`to try again: ${asked.command} ${retryFlag(overwrite, place)}`);
+  } else {
+    say(`to fetch it again: ${asked.command} ${refetchFlag(asked)}`);
   }
-  say(`to try again: ${asked.command} ${retryFlag(overwrite, place)}`);
   say(`  (or delete ${have.dir})`);
   return {
     dir: have.dir,
@@ -570,54 +620,56 @@ function alreadyDone(
     skipped: 0,
     files: 0,
     existing: have,
+    kept: decision.why === "complete" ? hereParts(decision.on) : [],
+    fetched: [],
   };
 }
 
-/**
- * The earlier result that keeps this run from going ahead, if any: the first
- * place the checksum is recorded that the scope does not name (§3.2). A
- * model imported and with a newer batch waiting needs both places named.
- */
-async function blocking(
-  paths: DataPaths,
-  hash: string,
-  overwrite: Overwrite | null,
-): Promise<Existing | null> {
-  for (const record of await recordsFor(paths, hash)) {
-    if (!allows(overwrite, placeOf(record.state))) return record;
+/** The parts the import folder has, as `--overwrite` names them. */
+function hereParts(on: OnRecord): OverwritePart[] {
+  return [
+    ...(on.metadata.length > 0 ? ["metadata" as const] : []),
+    ...(on.samples.urls.size > 0 ? ["samples" as const] : []),
+    ...(on.models.length > 0 ? ["models" as const] : []),
+  ];
+}
+
+/** The parts a plan keeps as they are. */
+function keptParts(plan: Plan): OverwritePart[] {
+  return [
+    ...(plan.metadata === "keep" ? ["metadata" as const] : []),
+    ...(plan.samples === "keep" ? ["samples" as const] : []),
+    ...(plan.models === "keep" ? ["models" as const] : []),
+  ];
+}
+
+/** `--overwrite=` naming what the run asked for, to fetch it all again. */
+function refetchFlag(asked: { samples: number; model: boolean }): string {
+  if (asked.samples > 0 || asked.model) {
+    return overwriteFlag({
+      places: new Set(["fetched", "imported"]),
+      parts: new Set([
+        ...(asked.samples > 0 ? ["samples" as const] : []),
+        ...(asked.model ? ["models" as const] : []),
+      ]),
+    });
   }
-  return null;
+  return "--overwrite=metadata";
 }
 
-interface Earlier {
-  /** Anything there is to keep: a batch waiting, or one applied. */
-  any: boolean;
-  /** The batch in `fetched/success/`, whose parts can be carried over. */
-  waiting: { dir: string; batch: ImportBatch } | null;
-  /** The metadata to keep: the waiting batch's, else the applied one's. */
-  metadata: ImportBatch | null;
+/** The highest `NNNN` among sample files, so new ones are numbered after. */
+function highestIndex(samples: ImportSample[]): number {
+  let highest = 0;
+  for (const sample of samples) {
+    const match = basename(sample.file).match(/^(\d+)/);
+    if (match) highest = Math.max(highest, Number(match[1]));
+  }
+  return highest;
 }
 
-/** What earlier runs left for this checksum that a new batch could keep. */
-async function carriedFrom(paths: DataPaths, hash: string): Promise<Earlier> {
-  const layout = importLayout(paths.imports);
-  const read = async (dir: string) => {
-    try {
-      const batch = JSON.parse(
-        await Deno.readTextFile(join(dir, "model.json")),
-      ) as ImportBatch;
-      return batch?.model ? { dir, batch } : null;
-    } catch {
-      return null;
-    }
-  };
-  const waiting = await read(join(layout.fetched.success, hash));
-  const applied = await read(join(layout.imported.success, hash));
-  return {
-    any: waiting !== null || applied !== null,
-    waiting,
-    metadata: (waiting ?? applied)?.batch ?? null,
-  };
+/** Enough of a batch for {@link label}. */
+function existingLabel(batch: ImportBatch) {
+  return { name: batch.model.display_name ?? null, version: null };
 }
 
 /**
@@ -896,9 +948,18 @@ async function fetchSamples(input: {
   found: LookupResult;
   staging: string;
   limit: number;
+  /** Source links of samples already here, never downloaded again. */
+  known?: ReadonlySet<string>;
+  /** New files are numbered after this. */
+  firstIndex?: number;
   say: (line: string) => void;
 }): Promise<{ samples: ImportSample[]; skipped: number; showcase: number }> {
-  const { client, found, staging, limit, say } = input;
+  const { client, found, staging, say } = input;
+  const known = input.known ?? new Set<string>();
+  // Asked of the gallery as if for the whole count: the ones already here
+  // come back in it too, and are passed over below.
+  const limit = input.limit;
+  const reach = limit + known.size;
   const versionId = found.record.source.model_version_id;
   if (found.record.source.kind === "huggingface") {
     // Not a failure: a model card's pictures are decoration, not samples with
@@ -990,23 +1051,23 @@ async function fetchSamples(input: {
 
   let gallery: Candidate[] = [];
   const taken = new Set(showcase.map((image) => mediaKey(image.url)));
-  if (archive && limit > showcase.length) {
+  if (archive && reach > showcase.length) {
     gallery = (await tried(
       "the archive's gallery",
       // Over-asked by what the showcase holds, as below: the author's own
       // posts are in the gallery too.
-      () => client.archiveGallery(versionId!, limit + showcase.length),
+      () => client.archiveGallery(versionId!, reach + showcase.length),
       fromArchive,
     )).filter((image) => !taken.has(mediaKey(image.url)));
   }
-  if (civitai && limit > showcase.length) {
+  if (civitai && reach > showcase.length) {
     gallery = (await tried(
       "the gallery",
       // The most-reacted first: the gallery is everyone's posts, and what
       // people responded to is the best guess at what shows the model off.
       // Over-asked by what the showcase holds: those come back here too.
       () =>
-        client.imagesFor(versionId!, limit + showcase.length, {
+        client.imagesFor(versionId!, reach + showcase.length, {
           sort: "Most Reactions",
         }),
     )).filter((image) => !taken.has(mediaKey(image.url)));
@@ -1041,10 +1102,11 @@ async function fetchSamples(input: {
   const samples: ImportSample[] = [];
   let skipped = 0;
   let fromShowcase = 0;
-  let index = 0;
+  let index = input.firstIndex ?? 0;
   for (const image of candidates) {
     if (samples.length >= limit) break;
     if (image.url.length === 0) continue;
+    if (known.has(image.page_url ?? originalImageUrl(image.url))) continue;
     if (archive && image.id !== null) await fromPost(image);
     const url = originalImageUrl(image.url);
     let bytes: Uint8Array;

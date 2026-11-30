@@ -151,12 +151,14 @@ const models = new Command()
   )
   .option(
     "--overwrite [scope:string]",
-    "Fetch again — without it, a model whose checksum is anywhere in the " +
-      "import folder (fetched, not found, imported, refused) is left alone — " +
-      "and let the import replace fields you have edited. A comma-separated " +
-      "scope narrows it: fetched and imported say where (default both), " +
-      "metadata, samples and models say what (default all), so " +
-      "--overwrite=imported,samples replaces only an imported model's samples.",
+    "Fetch again what is already here. Without it, a run fetches only the " +
+      "parts the import folder lacks — metadata, samples (up to the count " +
+      "asked for), weights — and asks nothing when it has them all; a " +
+      "not-found or a refused batch is left alone, any other failure is " +
+      "tried again. A comma-separated scope narrows it: fetched and " +
+      "imported say where (default both), metadata, samples and models " +
+      "(or model) say what (default all), so --overwrite=samples replaces " +
+      "only the samples.",
   )
   .option(
     "--dry-run",
