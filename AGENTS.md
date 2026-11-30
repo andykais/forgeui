@@ -27,6 +27,7 @@ ComfyUI that `test:comfy` and `test:e2e:comfy` drive
 | `docs/MCP-BRIDGE.md`             | Runbook: wiring `forge mcp`, llama-swap or Strata, and a harness together.                                                                 |
 | `docs/DESIGN-MODEL-IMPORT.md`    | `forge models`, the `import/` drop folder, and `source` provenance on imported media. The backend is built; the model page's panel is not. |
 | `docs/DESIGN-LLM-BACKENDS.md`    | `forge mcp` hands the GPU to llama-swap or Strata, chosen by a flag. Built, but for the optional load gate (§5).                           |
+| `docs/DESIGN-DOWNLOAD-QUEUE.md`  | **Proposal, not decided.** A `/downloads` page to order links and read results; `forge models --queue` runs them. Revises §3.2 of MODEL-IMPORT. |
 
 ## Layout
 

@@ -1,0 +1,361 @@
+# Design — the download queue: a page for `forge models` runs
+
+**Status: proposal, not decided.** Revises DESIGN-MODEL-IMPORT §3.2 (what a
+second run does) and adds a folder beside the ones in its §5.1. Nothing here
+is built yet.
+
+## The problem
+
+Today a list of models is fetched like this:
+
+```
+cat queue.txt | while read url; do forge models --url "$url" --download-model --download-samples; done
+```
+
+That works, and it leaves three gaps:
+
+1. It is hard to tell which downloads succeeded and which failed.
+2. It is hard to tell *why* one failed. The reason went to a terminal that
+   has since scrolled or closed. (`fetched/failure/<sha256>/error.txt` keeps
+   some of it, but only for a lookup that got as far as a checksum.)
+3. Editing the list means either deleting it, and losing track of what
+   already worked, or appending to it, and doing the same work twice.
+
+A fourth gap comes from the CLI itself. Without `--overwrite`, a checksum
+anywhere in the import folder is skipped (§3.2). So a model fetched once
+without samples is skipped by a later `--download-samples` run, and nothing
+is downloaded. It should fetch the samples it is missing.
+
+## 1. What this is
+
+- **A page in ForgeUI, `/downloads`**, that keeps the list: add links, put
+  them in order, and see each one's status, how long it took, why it failed,
+  its logs, and a link to the model it fetched.
+- **A queue mode for `forge models`**, `forge models --queue`, that works
+  through the list from the top and records each run where the page can read
+  it.
+- **A change to what a second run does**: it fills in the parts that are
+  missing, and `--overwrite=<part>` replaces the parts that are already there.
+
+### 1.1 What it is not
+
+**The app does not download anything.** The page edits the list and shows
+what the CLI recorded. It has no start, stop or cancel button. "Never download
+anything at runtime" (AGENTS.md) and "Civitai and Hugging Face are fetched by
+`forge models`, never by the server" both still hold. The server reads and
+writes files in the queue folder. It never makes a request to Civitai or
+Hugging Face.
+
+## 2. Storage
+
+Three candidates: a table in `app.db`, a separate SQLite file, or a folder of
+JSON files.
+
+### 2.1 Recommendation: a folder of JSON files, in `import/queue/`
+
+**`app.db` is ruled out.** `forge models` never opens `app.db`
+(DESIGN-MODEL-IMPORT §3.1), and a test enforces it. A queue the CLI must
+update cannot live there.
+
+**A separate SQLite file works, but the problem it solves is small, and it
+brings the problem you raised.** Two processes in one container can share a
+WAL database safely. Two containers can share it safely only when they run on
+the same kernel against a local disk. SQLite's locks, and the shared-memory
+file WAL uses, are not reliable across machines or on network file systems
+(NFS, SMB, some Docker Desktop volume drivers). A failure there does not
+announce itself: two writers can each believe they hold the lock. The usual
+workaround, rollback journal mode with retries on busy, gives up most of what
+SQLite would have offered here.
+
+**A folder of files avoids that, if every file has one writer.** The design
+below gives each file exactly one owner: the page writes what you asked for,
+and the CLI writes what happened. Only one step needs coordination, a worker
+claiming an entry, and that is a single exclusive create
+(`O_CREAT|O_EXCL`). Exclusive create is atomic on local disks and on NFSv3 and
+later. Everything else is write to a temporary file, then rename into place,
+the same pattern `fetched/.staging/` already uses.
+
+It also fits the rest of the import pipeline:
+
+- `import/` is already the folder the CLI and the app share. A setup that
+  mounts it into a second container gets the queue with no extra step.
+- It is readable and editable by hand. `grep -l '"failed"'
+  import/queue/*/runs/*/run.json` lists failures. You have been managing a
+  text file. This is still text files, with the bookkeeping done for you.
+- The import folder's rule still holds: the folder is the history.
+
+The cost is speed. To list the queue, the server reads one directory per
+entry. At a few hundred entries that takes a few milliseconds. At tens of
+thousands it would need an index, and the server can keep that index in
+memory.
+
+### 2.2 Layout
+
+```
+<appdata>/import/queue/
+  <entry-id>/                        one link; id is a ULID
+    entry.json                       written by the page (the server)
+    claim                            exists while a worker runs this entry
+    runs/
+      <run-id>/                      one attempt; id is a ULID
+        run.json                     written by the CLI
+        log.txt                      written by the CLI, appended to as it goes
+  .staging/                          temporary files before they are renamed into place
+```
+
+**`entry.json`**, owned by the page:
+
+```json
+{
+  "format": 1,
+  "url": "https://civitai.red/models/62437?modelVersionId=66991",
+  "added_at": "2026-11-30T10:00:00Z",
+  "order": "a0V",
+  "requeued_at": null,
+  "removed_at": null
+}
+```
+
+- `order` is a fractional index, a string that sorts between its neighbours.
+  Moving one entry rewrites only that entry's file: "move to top" takes a key
+  before the current first entry, and a drag takes a key between the two
+  entries it lands between. No renumbering, and no file holds the whole order
+  for two writers to fight over.
+- `requeued_at` is set by **Retry**. An entry is **pending** when it has no run
+  that started after `max(added_at, requeued_at)`.
+- `removed_at` marks a removal instead of deleting the directory, so a worker
+  holding the claim does not find its folder gone. The server deletes removed
+  entries that have no claim.
+
+**`run.json`**, owned by the CLI:
+
+```json
+{
+  "format": 1,
+  "started_at": "2026-11-30T10:02:11Z",
+  "updated_at": "2026-11-30T10:04:40Z",
+  "finished_at": "2026-11-30T10:04:40Z",
+  "status": "succeeded",
+  "command": "forge models --url … --download-model --download-samples",
+  "host": "gpu-box",
+  "pid": 41237,
+  "progress": { "stage": "weights", "done": 2132573152, "total": 4265146304 },
+  "result": {
+    "sha256": "6ce0161689b3…",
+    "display_name": "SD 1.5 base",
+    "fetched": ["metadata", "samples", "models"],
+    "kept": [],
+    "skipped": null
+  },
+  "failure": null,
+  "reason": null
+}
+```
+
+- `status` is one of `running`, `succeeded`, `skipped` (nothing was missing,
+  §3), or `failed`.
+- `failure` uses the kinds `error.txt` already uses (`not-found`,
+  `rate-limited`, `needs-login`, `paid`, `server-error`, `unreachable`,
+  `download-failed`, `error`). `reason` is the one-line message. The page
+  shows both.
+- `updated_at` is a heartbeat. The CLI rewrites it with `progress` at most
+  every 2 s while it works. A `running` run whose heartbeat is older than 60 s
+  is shown as **interrupted**: the worker died, or its container stopped.
+  The next worker may take over its claim.
+- `log.txt` holds everything that run would have printed. `runModels` already
+  takes a `log` callback (`src/cli/models.ts`). In queue mode that callback
+  writes each line to the terminal and to the file. The `civitai` subprocess,
+  which inherits stdout today, is piped through the same callback.
+
+**`claim`** holds `{ run, host, pid, at }`. A worker creates it with an
+exclusive create before starting a run, and deletes it when the run ends. If
+the create fails because the file exists, another worker has the entry and
+this one moves on to the next pending entry. A claim whose run's heartbeat is
+stale may be deleted and taken.
+
+## 3. A second run fills in what is missing
+
+*Revises DESIGN-MODEL-IMPORT §3.2.* A run asks for up to three **parts**:
+`metadata` (always), `samples` (with `--download-samples`) and `models` (with
+`--download-model`). For each part it asks for:
+
+| The import folder already has it | `--overwrite` names the part | The run |
+|---|---|---|
+| no | — | fetches it |
+| yes | no | keeps it |
+| yes | yes | fetches it again and replaces it |
+
+**If every part asked for is already present and none is named in
+`--overwrite`, the run makes no request and exits 0**, reported as `skipped`
+with the parts it found. Any part that is missing means the run does the
+lookup and fetches only the missing parts. The parts it keeps are carried
+over as `--overwrite` without that part does today: hard-linked from a waiting
+batch, or left as the app has them.
+
+"Present" for each part:
+
+- **metadata**: a `model.json` for the checksum in `fetched/success/` or
+  `imported/success/`.
+- **models**: that record's `files` lists the weights, and the file exists:
+  in the batch's `model/` folder, or under `<appdata>/models/<kind>/` once
+  imported.
+- **samples**: the record lists at least as many samples as the run asks for
+  (`--download-samples 6`, or `import.samples` without a number). If it lists
+  fewer, the lookup runs. If the source has no more samples than are already
+  recorded, nothing is downloaded and the part counts as present. So "already
+  has the number of samples it expects" costs no request when the count is
+  met, and one lookup when it is short.
+
+The part words are those `--overwrite` already takes: `metadata`, `samples`,
+`models`. `model` is accepted as a synonym for `models`. The place words
+(`fetched`, `imported`) keep their meaning.
+
+**Recorded failures.** Today a checksum in `fetched/failure/` is skipped like
+anything else. With "fill what is missing", nothing is present for a failure,
+so it would be tried again. The proposal: retry every kind except
+`not-found`, which stays skipped until `--overwrite` or **Retry**. This is
+open question 1.
+
+**One limit.** The CLI cannot open `app.db`, so it counts the samples recorded
+in the import folder, not the ones the app currently has. A sample deleted in
+the app still counts as present. That is the right answer for a deliberate
+deletion, but `--overwrite=samples` is then the only way to get it back.
+
+## 4. `forge models --queue`
+
+```
+forge models --queue --download-model --download-samples
+forge models --queue --download-model --download-samples --watch
+```
+
+- Takes the first pending entry in `order`, claims it, and runs it exactly as
+  `forge models --url <entry.url> <the same flags>` would. Then it takes the
+  next one. **The flags come from the command line**, as they do in your loop
+  today, and each run records its command. (Per-entry flags are open
+  question 2.)
+- Without `--watch` it exits when nothing is pending. With `--watch` it waits
+  and polls the folder every few seconds for new entries.
+- Exit status is 0 when every run succeeded or was skipped, and 1 when any
+  run failed. A failed run does not stop the queue.
+- Several workers, in one container or in several, may run at once. The
+  claim keeps them off each other's entries.
+- `--url`, `--filename` and the rest still work alone, unchanged. A run that
+  is not from the queue writes nothing in `queue/`.
+
+## 5. The page
+
+`/downloads`, in the rail after Models.
+
+```
+┌ Downloads ─────────────────────────────────────────────────────────────────┐
+│ 3 pending · 1 running · 41 done · 2 failed            [show done ▾]         │
+├──┬─────────────────────────────────┬────────────┬────────┬─────────────────┤
+│⠿ │ civitai.red/models/62437?…      │ ● running  │ 1m 12s │ weights 50%  ⤒ ✕ │
+│⠿ │ huggingface.co/…/flux1-dev…     │ ○ pending  │        │              ⤒ ✕ │
+│⠿ │ civitai.red/models/1102?…       │ ✕ failed   │ 4s     │ needs-login:     │
+│  │                                 │            │        │ gated…  Retry ⤒ ✕│
+│  │ SD 1.5 base                     │ ✓ done     │ 2m 30s │ logs (2 runs)    │
+├──┴─────────────────────────────────┴────────────┴────────┴─────────────────┤
+│ ┌───────────────────────────────────────────────────────────────────────┐  │
+│ │ paste links, one per line                                             │  │
+│ └───────────────────────────────────────────────────────────────────────┘  │
+│ Enter adds to the bottom · Ctrl+Enter adds to the top · Shift+Enter newline│
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+**The table**, one row per entry, sorted by `order`:
+
+- **Status**: pending, running (with `progress`), succeeded, skipped
+  ("already had metadata, samples, models"), failed, interrupted.
+- **Time**: `finished_at − started_at` of the latest run, ticking while it
+  runs.
+- **Failure reason**: `failure` as a tag and `reason` as text, on failed rows.
+- **Model**: once a run succeeds, the row shows the model's display name. It
+  links to `/models/<sha256>` (§8.1) once the app has ingested it, and reads
+  "fetched, waiting for import" before that.
+- **Logs**: expands under the row, one tab per run, newest first. A running
+  run's log follows as it grows.
+- **Order**: a grip to drag (the same grip-arms-the-drag pattern as the LoRA
+  rows in `LoraListParam.svelte`) and a **move to top** button. Only pending
+  and failed rows can be dragged. Running and finished rows sit in place.
+- **Retry** on failed and interrupted rows. **Remove** on any row that is not
+  running.
+- Finished rows are collapsed behind "show done" by default, so the list
+  shows what is left to do. A finished row stays in the folder as history
+  until you remove it.
+
+**The input** sits at the bottom of the page. It is a textarea that takes
+links, one per line.
+
+- **Enter** adds them to the bottom of the queue. **Ctrl+Enter** adds them to
+  the top, in the order typed. **Shift+Enter** inserts a newline.
+- The hint under the box always shows both bindings. While Ctrl is held, the
+  submit button's label changes from "Add to bottom" to "Add to top", and a
+  marker appears at the top of the table where the links will go.
+- **Duplicates** are caught here, which closes gap 3. A link already in the
+  queue (compared after normalising: same host family, same model and version
+  ids, the same rule `wantedFromUrl` uses) is not added twice. The page says
+  "already queued: done 3 days ago" or "already queued: pending, #4", and
+  offers **Retry** or **Move to top** instead. Lines that are not links are
+  rejected one by one, and the rest are added.
+
+These are new keyboard bindings, and AGENTS.md allows only the two from
+`config.yaml` `keys`. They apply only inside the textarea, like Enter in any
+form, but they are an exception to that rule and need your sign-off. This is
+open question 3.
+
+### 5.1 API (DESIGN §12 additions)
+
+| Route | Does |
+|---|---|
+| `GET /api/downloads` | every entry with its latest run, in order |
+| `POST /api/downloads` | `{ urls: string[], at: "top" \| "bottom" }` returns `{ added, duplicates, invalid }` |
+| `PATCH /api/downloads/:id` | `{ before?: id, after?: id }` to move, `{ requeue: true }` to retry |
+| `DELETE /api/downloads/:id` | sets `removed_at`; refused while claimed |
+| `GET /api/downloads/:id/runs` | the entry's runs, newest first |
+| `GET /api/downloads/:id/runs/:run/log?from=<byte>` | the log, from a byte offset so a client can follow it |
+
+**Live updates.** The server watches `import/queue/` (`Deno.watchFs`, with a
+2 s poll as a fallback, since file watching does not see writes made from
+another machine on a network mount). It broadcasts `downloads.changed` on
+`/ws` with the same shape `GET` returns, per the websocket rule.
+
+When a run succeeds, the batch it wrote is ingested on the next rescan, as
+today. Nothing about ingest changes.
+
+## 6. Testing
+
+- **CLI**: `--queue` against a temporary data directory with fixture entries:
+  order, claim contention between two workers in one process, a stale claim
+  taken over, logs captured, the exit status, and that no `app.db` is created
+  (the existing invariant test, extended to `--queue`).
+- **Fill what is missing**: a model with metadata only, then
+  `--download-samples`, fetches samples and nothing else. With the count met,
+  it makes no request. `--overwrite=samples` fetches them again.
+- **Server**: every route through HTTP (AGENTS.md), duplicate detection, and a
+  `downloads.changed` broadcast when a fixture worker writes a `run.json`.
+- **UI**: a component test for Enter versus Ctrl+Enter, and shots in
+  `tests/e2e/qa.spec.ts` for empty, mixed states, an expanded log, a failure
+  reason, and the Ctrl-held "add to top" state.
+
+## 7. What lands, in what order
+
+1. **Fill what is missing** (§3). It stands alone and fixes the samples case
+   in your current loop with no other change.
+2. **The queue folder and `forge models --queue`** (§2, §4). Usable from the
+   terminal: write `entry.json` files by hand, or with a one-line import of
+   `queue.txt`.
+3. **The routes and the page** (§5).
+
+## 8. Open questions
+
+1. **Recorded failures**: retry all kinds except `not-found` by default
+   (proposed), or keep skipping every failure until **Retry**?
+2. **Per-entry flags**: should an entry be able to carry its own
+   `--download-samples N` or `--overwrite`, overriding the worker's flags?
+   Proposed: not yet. The worker's flags apply to every entry, as in your
+   loop.
+3. **Keyboard bindings**: Enter and Ctrl+Enter inside the textarea are an
+   exception to "only the two bindings from `config.yaml`". Acceptable?
+4. **Importing `queue.txt`**: a one-time `forge models --queue-add <file>`, or
+   just paste the file into the page's box?
