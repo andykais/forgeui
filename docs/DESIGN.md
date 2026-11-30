@@ -88,9 +88,9 @@ app to ComfyUI's lifecycle for no benefit.
     <file>.<ext>
     <file>.json             sidecar, same schema as outputs
   models-meta/<model_hash>/ thumbnails, civitai json, notes (§8.1)
-  thumbnails/               500px WebP of every image and video; a cache (§3.2)
-    outputs/YYYY/MM/DD/<jobid>-<n>.png.webp
-    samples/<model_hash>/<file>.<ext>.webp
+  thumbnails/               WebP of every image and video, a folder per size; a cache (§3.2)
+    500/outputs/YYYY/MM/DD/<jobid>-<n>.png.webp
+    500/samples/<model_hash>/<file>.<ext>.webp
   staging/                  ComfyUI writes here; app moves files out
   comfy-input/              ComfyUI reads inputs here; cache, swept on startup
 ```
@@ -116,8 +116,10 @@ no reindex is needed:
 ### 3.2 Thumbnails
 Every image and video is drawn in a grid by a **500px WebP** (longer side,
 never enlarged, alpha kept; a video's first frame), at
-`thumbnails/<stored path>.webp`. The extension is appended rather than
-replaced so `a.png` and `a.mp4` never share one. It is a cache, not a
+`thumbnails/500/<stored path>.webp`. The extension is appended rather than
+replaced so `a.png` and `a.mp4` never share one. The size is the folder and
+the format is the suffix, so drawing them another way is another path — a
+stale file is never served under the new name. It is a cache, not a
 record: nothing in `app.db` or a sidecar names it, the path is derived from
 the media's stored path, and nothing is lost by deleting the folder — delete
 its `file_migrations` row with it and the next boot draws them all again. It is keyed by the stored path, not the disk, so it lives under
@@ -134,15 +136,26 @@ DESIGN-AUDIO).
   and sample is walked newest first and anything missing is drawn, several
   ffmpeg processes at once, with progress in the log
   (`thumbnails: 1200/5400 (22%)`). When it ends it writes
-  `thumbnails-500-webp` into `file_migrations` (§7), and later boots skip it
-  without walking anything. An interrupted run starts again next boot and
+  `thumbnails-500` into `file_migrations` (§7), and later boots skip it
+  without walking anything. Once complete it deletes every other folder in
+  `thumbnails/`, which is how a change of size leaves nothing behind. An interrupted run starts again next boot and
   skips what it already drew. A file ffmpeg cannot read is logged and does
   not stop it. With no ffmpeg it does not run and is not recorded, so it
   runs once ffmpeg is installed. `reindex` deletes the row, so outputs it
-  brings in are checked on the next boot. A change to how thumbnails are
-  drawn takes a new name, which runs it again over every file.
+  brings in are checked on the next boot. Another size is another name
+  (`thumbnails-768`) and another folder, so it runs again over every file.
 - **Removed** with its media: when an output's undo window closes, and when
-  a sample is deleted.
+  a sample is deleted. Media deleted outside the app (a file manager) loses
+  its row at the next `reindex`, which then deletes every thumbnail no row
+  names — live outputs, outputs deleted in the last day, samples — and the
+  folders that leaves empty, skipping files written in the last ten minutes
+  (a job draws its thumbnail before its row exists). So the folder holds
+  what the library holds, not everything it ever held: about 2–3% of the
+  media it pictures.
+- **In the browser** `immutable` means "never revalidate", not "keep for
+  ever": the browser's own cache budget evicts the least recently used.
+  Thumbnails of deleted media and of old releases (another `?v=`) are never
+  asked for again and age out of it.
 - **Cached for good** by the browser (`max-age=31536000, immutable`). The
   client puts the app version in the query (`?v=0.1.0`), which the server
   ignores, so a release is a new URL rather than a stale picture.
@@ -2383,7 +2396,7 @@ GET  /api/telemetry/reports             the catalogue: id, title, the value's un
 GET  /api/telemetry/:report/series      the lines to draw: [{key, points:[{id, at, value}]}], oldest first, running totals already
                                         accumulated for a cumulative report; `truncated` when the cap bit
 GET  /api/telemetry/:report/entries     the table: keyset paginated on (at, id) newest first, each row carrying its raw `data`
-POST /api/maintenance/reindex
+POST /api/maintenance/reindex             → {sidecars, outputs, jobs_created, output_models, removed[], thumbnails_removed, errors[]}
 POST /api/maintenance/sweep-staging
 POST /api/maintenance/sweep-inputs      {dry_run: bool} → {count, bytes, files[]}; dry_run feeds the preview
 POST /api/maintenance/rescan-models     → {models, queued, imports: {batches, samples}, progress}; `imports` is what the pass is

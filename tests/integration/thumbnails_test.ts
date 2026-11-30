@@ -7,6 +7,7 @@ import { buildSidecar, serializeSidecar } from "../../src/jobs/sidecar.ts";
 import { ffmpegAvailable } from "../../src/media/audio.ts";
 import {
   migrateThumbnails,
+  pruneThumbnails,
   THUMB_EDGE,
   THUMBNAIL_MIGRATION,
   thumbnailPath,
@@ -145,11 +146,11 @@ Deno.test("a thumbnail lives under thumbnails/ at the media's stored path", () =
   // to another disk leaves every thumbnail valid.
   assertEquals(
     thumbnailPath(paths, "outputs/2026/03/04/01J-0.png"),
-    "/data/thumbnails/outputs/2026/03/04/01J-0.png.webp",
+    "/data/thumbnails/500/outputs/2026/03/04/01J-0.png.webp",
   );
   assertEquals(
     thumbnailPath(paths, "samples/abc/01J.mp4"),
-    "/data/thumbnails/samples/abc/01J.mp4.webp",
+    "/data/thumbnails/500/samples/abc/01J.mp4.webp",
   );
 });
 
@@ -334,4 +335,112 @@ Deno.test({
       }
     }, { comfy: true });
   },
+});
+
+Deno.test({
+  name: "a finished migration deletes thumbnails of any other size",
+  ignore: !haveFfmpeg,
+  fn: async () => {
+    await withTestApp(async (app) => {
+      const { image } = await importOutputs(app);
+      // A size from an older release, and a file from before sizes were a
+      // folder at all.
+      const old = join(app.paths.thumbnails, "256", "outputs", "a.png.webp");
+      const unsized = join(app.paths.thumbnails, "outputs", "b.png.webp");
+      for (const path of [old, unsized]) {
+        await Deno.mkdir(join(path, ".."), { recursive: true });
+        await Deno.writeTextFile(path, "old");
+      }
+      await migrate(app.db, app.paths);
+      assert(await exists(thumbnailPath(app.paths, image)));
+      assert(!await exists(join(app.paths.thumbnails, "256")));
+      assert(!await exists(join(app.paths.thumbnails, "outputs")));
+      assertEquals(
+        (await Array.fromAsync(Deno.readDir(app.paths.thumbnails))).map((
+          entry,
+        ) => entry.name),
+        [String(THUMB_EDGE)],
+      );
+    });
+  },
+});
+
+Deno.test({
+  name: "reindex removes the thumbnails of media deleted outside the app",
+  ignore: !haveFfmpeg,
+  fn: async () => {
+    await withTestApp(async (app) => {
+      const { image, video } = await importOutputs(app);
+      await migrate(app.db, app.paths);
+      const kept = thumbnailPath(app.paths, video);
+      const orphan = thumbnailPath(app.paths, image);
+      assert(await exists(orphan));
+
+      // Deleted in a file manager: the picture and its sidecar.
+      await Deno.remove(
+        join(app.paths.outputs, image.slice("outputs/".length)),
+      );
+      await Deno.remove(
+        join(
+          app.paths.outputs,
+          image.slice("outputs/".length).replace(/-0\.png$/, ".json"),
+        ),
+      );
+      // Old enough that reindex does not take it for one being written now.
+      const old = new Date(Date.now() - 60 * 60 * 1000);
+      await Deno.utime(orphan, old, old);
+
+      const result = await app.json<
+        { removed: string[]; thumbnails_removed: number }
+      >("/api/maintenance/reindex", { method: "POST" });
+      assertEquals(result.removed.length, 1);
+      assertEquals(result.thumbnails_removed, 1);
+      assert(!await exists(orphan));
+      assert(await exists(kept));
+    });
+  },
+});
+
+Deno.test("pruning keeps what a row names, what is fresh, and nothing else", async () => {
+  const root = await Deno.makeTempDir({ prefix: "forgeui-prune-" });
+  try {
+    const paths = {
+      outputs: join(root, "outputs"),
+      inputs: join(root, "inputs"),
+      samples: join(root, "samples"),
+      thumbnails: join(root, "thumbnails"),
+    } as DataPaths;
+    const write = async (stored: string, ageMs: number) => {
+      const path = thumbnailPath(paths, stored);
+      await Deno.mkdir(join(path, ".."), { recursive: true });
+      await Deno.writeTextFile(path, "x");
+      const at = new Date(Date.now() - ageMs);
+      await Deno.utime(path, at, at);
+      return path;
+    };
+    const hour = 60 * 60 * 1000;
+    const known = await write("outputs/2026/01/01/a-0.png", hour);
+    const sample = await write("samples/abc/s.mp4", hour);
+    const gone = await write("outputs/2025/12/31/b-0.png", hour);
+    const fresh = await write("outputs/2026/01/02/c-0.png", 0);
+    // Another format in the same folder is an orphan too.
+    const avif = join(paths.thumbnails, "500", "outputs", "x.png.avif");
+    await Deno.writeTextFile(avif, "x");
+    await Deno.utime(avif, new Date(0), new Date(0));
+
+    const removed = await pruneThumbnails(
+      paths,
+      new Set(["outputs/2026/01/01/a-0.png", "samples/abc/s.mp4"]),
+    );
+    assertEquals(removed, 2);
+    assert(await exists(known));
+    assert(await exists(sample));
+    assert(await exists(fresh), "a thumbnail being written is not an orphan");
+    assert(!await exists(gone));
+    assert(!await exists(avif));
+    // The day folder it emptied goes with it.
+    assert(!await exists(join(paths.thumbnails, "500", "outputs", "2025")));
+  } finally {
+    await Deno.remove(root, { recursive: true });
+  }
 });

@@ -775,6 +775,24 @@ export function mediaPathsForThumbnails(db: Database): string[] {
   ).values<[string]>().map(([path]) => path);
 }
 
+/**
+ * Every media path the database still names — live outputs, outputs deleted
+ * after `deletedSince` (inside their undo window, which a restore needs), and
+ * samples: what a thumbnail may belong to (§3.2). The rest are orphans for
+ * `reindex` to remove.
+ */
+export function knownMediaPaths(
+  db: Database,
+  deletedSince: number,
+): Set<string> {
+  const rows = db.prepare(
+    `SELECT path FROM outputs
+      WHERE deleted_at IS NULL OR deleted_at > ?
+     UNION ALL SELECT path FROM samples`,
+  ).values<[string]>(deletedSince);
+  return new Set(rows.map(([path]) => path));
+}
+
 /** Whether a file migration (§3.2) has run to the end. */
 export function fileMigrationDone(db: Database, name: string): boolean {
   return db.prepare(`SELECT 1 FROM file_migrations WHERE name = ?`)

@@ -430,6 +430,7 @@ export const api = {
       outputs: number;
       jobs_created: number;
       removed: string[];
+      thumbnails_removed: number;
       errors: { path: string; message: string }[];
     }>("/api/maintenance/reindex", { method: "POST" }),
 };

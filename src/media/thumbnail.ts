@@ -7,14 +7,16 @@ import { scaleFilter } from "./resize.ts";
  * The small picture every image and video is drawn by in a grid (§3, §11.5).
  *
  * A 500px WebP on the longer side, written once and kept under
- * `<appdata>/thumbnails/`, at the media's stored path plus `.webp`:
- * `outputs/2026/11/30/01J-0.png` → `thumbnails/outputs/2026/11/30/01J-0.png.webp`.
- * Appending rather than replacing the extension keeps `a.png` and `a.mp4`
- * from sharing one.
+ * `<appdata>/thumbnails/500/`, at the media's stored path plus `.webp`:
+ * `outputs/2026/11/30/01J-0.png` →
+ * `thumbnails/500/outputs/2026/11/30/01J-0.png.webp`. Appending rather than
+ * replacing the extension keeps `a.png` and `a.mp4` from sharing one. The
+ * size is the folder and the format is the suffix, so drawing them any
+ * other way is a different path: never a stale file served under the new
+ * name, and the old folder is deleted whole once the new one is complete.
  *
  * It is a cache of the media, never a record: nothing in `app.db` or a
- * sidecar names it, the path is derived from the media's, and deleting the
- * folder only costs the time to draw them again. That is also why it sits
+ * sidecar names it, and the path is derived from the media's. That is also why it sits
  * under `<appdata>` rather than beside the outputs — `outputs.dir` can move
  * the outputs to another disk and the thumbnails stay valid, because they
  * are keyed by the stored path, which does not change.
@@ -58,7 +60,12 @@ export function thumbnailKind(stored: string): "image" | "video" | null {
 export function thumbnailPath(paths: DataPaths, stored: string): string {
   diskPath(paths, stored);
   const normalized = stored.replaceAll("\\", "/");
-  return join(paths.thumbnails, ...normalized.split("/")) + THUMB_SUFFIX;
+  return join(thumbnailRoot(paths), ...normalized.split("/")) + THUMB_SUFFIX;
+}
+
+/** `thumbnails/500`: every thumbnail of the current size, and nothing else. */
+export function thumbnailRoot(paths: DataPaths): string {
+  return join(paths.thumbnails, String(THUMB_EDGE));
 }
 
 function ffmpegArgs(source: string, destination: string): string[] {
@@ -169,11 +176,12 @@ export async function removeThumbnail(
 }
 
 /**
- * The name `file_migrations` records the thumbnail migration under. A later
- * change to how thumbnails are drawn (another size, another format) is a new
- * name, which runs the migration again over every file.
+ * The name `file_migrations` records the thumbnail migration under. It is
+ * the size, as the folder is: another size is another folder and another
+ * name, so the migration runs again and draws every file into the new one.
+ * (Another format changes the suffix, and is a new name here too.)
  */
-export const THUMBNAIL_MIGRATION = "thumbnails-500-webp";
+export const THUMBNAIL_MIGRATION = `thumbnails-${THUMB_EDGE}`;
 
 export interface ThumbnailMigrationResult {
   /** False when it had already run, or could not run (no ffmpeg). */
@@ -271,6 +279,9 @@ export async function migrateThumbnails(
   };
   await Promise.all(Array.from({ length: concurrency }, worker));
 
+  // Thumbnails of any other size (or from before sizes were a folder) are
+  // never served again: gone, once this size is complete.
+  await removeOtherSizes(options.paths);
   options.markDone();
   result.ms = Date.now() - started;
   if (work.length > 0) {
@@ -288,4 +299,85 @@ export async function migrateThumbnails(
     log(`thumbnails: …and ${result.failed.length - 20} more`);
   }
   return result;
+}
+
+/** Everything under `thumbnails/` that is not the current size's folder. */
+async function removeOtherSizes(paths: DataPaths): Promise<void> {
+  const keep = String(THUMB_EDGE);
+  let entries: Deno.DirEntry[];
+  try {
+    entries = await Array.fromAsync(Deno.readDir(paths.thumbnails));
+  } catch (error) {
+    if (error instanceof Deno.errors.NotFound) return;
+    throw error;
+  }
+  for (const entry of entries) {
+    if (entry.name === keep) continue;
+    await Deno.remove(join(paths.thumbnails, entry.name), { recursive: true })
+      .catch(() => {});
+  }
+}
+
+/**
+ * Anything newer than this is left alone by {@link pruneThumbnails}: a job
+ * draws its thumbnail before its output's row is written, and a reindex
+ * running meanwhile must not take that for an orphan.
+ */
+const PRUNE_GRACE_MS = 10 * 60 * 1000;
+
+/**
+ * Delete every thumbnail whose media has no row, and the folders that leaves
+ * empty (§3.2). Run by `reindex`, which is where rows for files deleted
+ * outside the app — in a file manager — are dropped; nothing else would ever
+ * remove their thumbnails, and over years they would only accumulate.
+ *
+ * `known` is every stored path the database still names: live outputs,
+ * outputs inside their undo window (a restore needs its thumbnail), and
+ * samples. Files of another format in this folder are orphans too.
+ */
+export async function pruneThumbnails(
+  paths: DataPaths,
+  known: Set<string>,
+  now = Date.now(),
+): Promise<number> {
+  let removed = 0;
+  const walk = async (dir: string, relative: string[]): Promise<boolean> => {
+    let empty = true;
+    let entries: Deno.DirEntry[];
+    try {
+      entries = await Array.fromAsync(Deno.readDir(dir));
+    } catch (error) {
+      if (error instanceof Deno.errors.NotFound) return false;
+      throw error;
+    }
+    for (const entry of entries) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory) {
+        if (await walk(path, [...relative, entry.name])) {
+          await Deno.remove(path).catch(() => {});
+        } else {
+          empty = false;
+        }
+        continue;
+      }
+      const name = [...relative, entry.name].join("/");
+      const stored = name.endsWith(THUMB_SUFFIX)
+        ? name.slice(0, -THUMB_SUFFIX.length)
+        : null;
+      if (stored !== null && known.has(stored)) {
+        empty = false;
+        continue;
+      }
+      const stat = await Deno.stat(path).catch(() => null);
+      if (stat && now - (stat.mtime?.getTime() ?? 0) < PRUNE_GRACE_MS) {
+        empty = false;
+        continue;
+      }
+      await Deno.remove(path).catch(() => {});
+      removed++;
+    }
+    return empty;
+  };
+  await walk(thumbnailRoot(paths), []);
+  return removed;
 }

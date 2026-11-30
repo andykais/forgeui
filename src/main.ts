@@ -380,6 +380,11 @@ export async function main(argv: string[]): Promise<number> {
             `dropped ${result.removed.length} rows whose files are gone`,
           );
         }
+        if (result.thumbnails_removed > 0) {
+          console.log(
+            `removed ${result.thumbnails_removed} thumbnails whose media is gone`,
+          );
+        }
         for (const error of result.errors) {
           console.error(`  ! ${error.path}: ${error.message}`);
         }
