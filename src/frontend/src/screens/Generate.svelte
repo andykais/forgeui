@@ -272,6 +272,14 @@
 
   /** §11.4: two behaviours only, and never while typing. */
   function onKeydown(event: KeyboardEvent) {
+    // The picker's chord answers anywhere, the prompt included: it types
+    // nothing, and the prompt is where the hand is (§11.4).
+    if (app.keyAction(event) === "open_workflows") {
+      event.preventDefault();
+      if (pickerOpen) pickerOpen = false;
+      else openPicker();
+      return;
+    }
     const target = event.target as HTMLElement | null;
     if (
       target &&
@@ -376,7 +384,13 @@
   -->
   <section class="panel scroll" data-panel-loading={panel.loading}>
     <div class="card-wrap">
-      <button class="workflow-card" onclick={openPicker}>
+      <button
+        class="workflow-card"
+        title={app.keyLabel("open_workflows")
+          ? `Choose a workflow (${app.keyLabel("open_workflows")})`
+          : "Choose a workflow"}
+        onclick={openPicker}
+      >
         <span class="thumb">
           {#if thumbnailFor(selectedWorkflow?.last_output_id ?? null)}
             <MediaThumb

@@ -288,3 +288,31 @@ test("scan, hash, then find a generation from the model that made it", async ({
   await page.getByLabel(/Set .* as thumbnail/).click();
   await expect(page.getByText("thumbnail")).toBeVisible();
 });
+
+test("Alt+W opens the workflow picker, from the prompt too, and closes it", async ({
+  page,
+}) => {
+  await page.goto("/generate?workflow=krea2");
+  await expect(page.getByText("ComfyUI connected")).toBeVisible();
+  await expect(page.locator('[data-panel-loading="false"]')).toBeVisible();
+  const dialog = page.locator("[data-workflow-dialog]");
+
+  // With the caret in the prompt: the chord types nothing, so it still answers.
+  const prompt = page.locator('[data-param="prompt"] textarea').first();
+  await prompt.click();
+  await page.keyboard.press("Alt+w");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("Alt+W");
+
+  // The same chord closes it, and nothing was typed into the prompt.
+  await page.keyboard.press("Alt+w");
+  await expect(dialog).toBeHidden();
+  await expect(prompt).not.toHaveValue(/[w∑]$/);
+
+  // And from nowhere in particular; Escape closes it as before.
+  await page.locator("body").click({ position: { x: 900, y: 600 } });
+  await page.keyboard.press("Alt+w");
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});

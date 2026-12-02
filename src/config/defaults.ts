@@ -140,6 +140,8 @@ export function defaultConfig(): Config {
       brush_larger: ["]"],
       undo: ["z"],
       redo: ["y", "Z"],
+      // A chord, so it works with the caret in the prompt (§11.4).
+      open_workflows: ["Alt+w"],
     },
     ui: {
       rail_expanded: false,

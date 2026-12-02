@@ -74,6 +74,11 @@
         use:focusOnMount
       />
       <span class="mono dim count">{shown} of {workflows.length}</span>
+      {#if app.keyLabel("open_workflows")}
+        <kbd class="mono dim shortcut" title="Opens and closes this"
+          >{app.keyLabel("open_workflows")}</kbd
+        >
+      {/if}
       <button class="icon" aria-label="Close" onclick={onclose}><X size={14} /></button>
     </div>
     <div class="list scroll">
@@ -188,6 +193,13 @@
   .count {
     font-size: 11px;
     white-space: nowrap;
+  }
+
+  .shortcut {
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: var(--radius-control);
+    background: var(--raised-2);
   }
 
   .icon {

@@ -108,8 +108,8 @@ those use the npm toolchain. Run both sides before you call something green.
 - Every route in §12 that Phase 1 implements has an integration test that goes
   through the route, not the query.
 - Websocket payloads share the API's shapes — broadcast what `GET` returns.
-- UI: only the two keyboard bindings from `config.yaml` `keys`; no favorites, no
-  batch count, no light theme.
+- UI: only the keyboard bindings in `config.yaml` `keys` (§11.4); no favorites,
+  no batch count, no light theme.
 - A model is named by its display name everywhere it appears, and is a link to
   its page wherever it has a hash (§8.1).
 - **Civitai and Hugging Face are fetched by `forge models`, never by the

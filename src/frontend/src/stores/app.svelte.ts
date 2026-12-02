@@ -613,14 +613,60 @@ class AppState {
    * on its way to selecting all — and `Cmd+S` would too.
    */
   keyAction(event: KeyboardEvent): string | null {
-    if (event.ctrlKey || event.metaKey || event.altKey) return null;
     const keys = this.config?.keys;
     if (!keys) return null;
     for (const [action, bindings] of Object.entries(keys)) {
-      if (bindings.includes(event.key)) return action;
+      if (bindings.some((binding) => matchesBinding(binding, event))) return action;
     }
     return null;
   }
+
+  /** How an action's first binding reads on screen: `Alt+W`. */
+  keyLabel(action: string): string | null {
+    const binding = this.config?.keys?.[action]?.[0];
+    if (!binding) return null;
+    const parts = binding.split("+");
+    const key = parts.pop()!;
+    return [...parts, key.length === 1 ? key.toUpperCase() : key].join("+");
+  }
+}
+
+const MODIFIERS = ["Alt", "Ctrl", "Meta", "Shift"] as const;
+
+/**
+ * Whether one binding from `config.yaml` is this key press (§11.4).
+ *
+ * A bare binding (`a`, `ArrowLeft`) never matches a press that carries ctrl,
+ * meta or alt — otherwise Ctrl+A would move the selection on its way to
+ * selecting all; shift is how a capital arrives, so it is allowed. A chord
+ * (`Alt+w`) matches only with exactly those modifiers held, and its letter
+ * is matched by the physical key as well, because on a Mac Option+W types
+ * `∑` rather than `w`.
+ */
+export function matchesBinding(binding: string, event: KeyboardEvent): boolean {
+  const parts = binding.split("+");
+  // `+` on its own, or a key name that happens to end in `+`.
+  const key = parts.length > 1 && parts.at(-1) === "" ? "+" : parts.pop()!;
+  const held = new Set(parts.filter((part) => part !== ""));
+  if (![...held].every((part) => (MODIFIERS as readonly string[]).includes(part))) {
+    return false;
+  }
+  if (held.size === 0) {
+    if (event.ctrlKey || event.metaKey || event.altKey) return false;
+    return event.key === key;
+  }
+  if (
+    event.altKey !== held.has("Alt") ||
+    event.ctrlKey !== held.has("Ctrl") ||
+    event.metaKey !== held.has("Meta") ||
+    (held.has("Shift") && !event.shiftKey)
+  ) {
+    return false;
+  }
+  if (event.key.toLowerCase() === key.toLowerCase()) return true;
+  if (/^[a-z]$/i.test(key)) return event.code === `Key${key.toUpperCase()}`;
+  if (/^[0-9]$/.test(key)) return event.code === `Digit${key}`;
+  return false;
 }
 
 /** What a Reuse image row opens (§10): a workflow, or a template on it. */

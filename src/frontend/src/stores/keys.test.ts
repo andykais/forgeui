@@ -25,6 +25,7 @@ describe("the key bindings", () => {
         select_down: ["ArrowDown", "s"],
         fullscreen: ["f"],
         close: ["Escape"],
+        open_workflows: ["Alt+w"],
       },
     } as unknown as Config;
   });
@@ -58,6 +59,29 @@ describe("the key bindings", () => {
     expect(press("a", { shiftKey: true })).toBe("select_prev");
     expect(press("q")).toBeNull();
     expect(press("Tab")).toBeNull();
+  });
+
+  test("a chord binding matches only with exactly its modifiers", () => {
+    expect(press("w", { altKey: true })).toBe("open_workflows");
+    // Bare `w` is select_up; held with Alt it is the chord, not the arrow.
+    expect(press("w")).toBe("select_up");
+    expect(press("w", { altKey: true, ctrlKey: true })).toBeNull();
+    expect(press("w", { ctrlKey: true })).toBeNull();
+    expect(press("w", { metaKey: true })).toBeNull();
+    // Shift is allowed through, as for the bare keys: Alt+W is Alt+w.
+    expect(press("W", { altKey: true, shiftKey: true })).toBe("open_workflows");
+  });
+
+  test("a chord's letter is matched by its physical key, for Option on a Mac", () => {
+    // Option+W types ∑; the key underneath is still W.
+    expect(press("∑", { altKey: true, code: "KeyW" })).toBe("open_workflows");
+    expect(press("∑", { code: "KeyW" })).toBeNull();
+  });
+
+  test("how a binding reads on screen", () => {
+    expect(app.keyLabel("open_workflows")).toBe("Alt+W");
+    expect(app.keyLabel("close")).toBe("Escape");
+    expect(app.keyLabel("nothing")).toBeNull();
   });
 
   test("no config means no bindings, rather than a guess at them", () => {

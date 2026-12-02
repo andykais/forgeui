@@ -2165,6 +2165,7 @@ table toggle** — small tiles, large tiles, table — stored per screen.
     brush_larger:  ["]"]
     undo:         [z]
     redo:         [y, Z]
+    open_workflows: [Alt+w]
   ```
 
   The last four are the mask editor's (§10), and are live only while it is
@@ -2173,9 +2174,19 @@ table toggle** — small tiles, large tiles, table — stored per screen.
   is never a chord (below) — the same rule that keeps `Ctrl+A` from moving
   the selection.
 
-  A chord is never one of these: a binding is a bare key, and several are
-  plain letters, so an event carrying ctrl, meta or alt matches nothing —
-  otherwise `Ctrl+A` would move the selection on its way to selecting all.
+  A bare binding never matches a chord: several are plain letters, so an
+  event carrying ctrl, meta or alt matches none of them — otherwise `Ctrl+A`
+  would move the selection on its way to selecting all.
+
+  *Amended:* **`open_workflows` opens the workflow picker (§11.2) on
+  Generate, and is a chord: `Alt+w`.** The rule above against screen and
+  view shortcuts gave way to the picker being the first thing every run
+  goes through. A binding may be written `Alt+<key>` (or `Ctrl+`, `Meta+`,
+  `Shift+`, combined), and matches only with exactly those modifiers held;
+  the letter is matched by its physical key as well (`KeyW`), because on a
+  Mac Option+W types `∑`. A chord types nothing, so unlike the bare keys it
+  answers inside a text field too — the prompt is where the hand is when
+  the next workflow is wanted. Pressed with the picker open, it closes it.
 
   **Every screen that shows the viewer owes it these keys.** The model page
   showed the viewer and bound none of them, so its Back button said `esc`

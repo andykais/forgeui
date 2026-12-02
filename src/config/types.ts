@@ -21,6 +21,8 @@ export const KEY_ACTIONS = [
   "brush_larger",
   "undo",
   "redo",
+  // Opens the workflow picker on Generate; a chord, `Alt+w` (§11.4).
+  "open_workflows",
 ] as const;
 export type KeyAction = typeof KEY_ACTIONS[number];
 
