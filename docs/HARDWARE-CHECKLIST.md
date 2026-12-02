@@ -13,7 +13,24 @@ Each of the last two starts its own ComfyUI, runs against it, and shuts it
 down. None of them need a GPU: `--cpu`, four steps at 256×256, about ten
 seconds of sampling.
 
+A fourth needs no weights at all, so CI runs it on every pull request:
+
+```sh
+FORGEUI_COMFY_CHECKPOINT=0 deno task comfy:setup   # the same install, minus SD 1.5
+deno task test:comfy:graphs                         # every bundled workflow, validated
+```
+
 ## What that proves
+
+**`deno task test:comfy:graphs`** — `tests/contract/bundled_graphs_test.ts`
+builds every bundled workflow the way the app queues it (the defaults, each
+bool flipped, each enum option: about 400 graphs) and posts each to
+`/prompt`. ComfyUI validates a whole graph before it opens any file, so the
+model files are zero-byte stand-ins in a folder `scripts/with_comfy.ts`
+registers under every model key. A graph passes only on a 200 with empty
+`node_errors`. What the runs do afterwards, failing at the first loader, is
+never asserted on. It does not prove that a model loads or that its tensors
+fit together; only weights can.
 
 **`deno task test:comfy`** — `tests/contract/comfy_test.ts` asserts the
 assumptions `tests/fake-comfy/` is built on, one test per assumption, so a

@@ -152,7 +152,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.forgeui-comfy
-          key: "comfy:${{ runner.os }}:py${{ env.PYTHON_VERSION }}:${{ hashFiles('scripts/setup-comfy.sh') }}"
+          key: "comfy:${{ runner.os }}:py${{ env.PYTHON_VERSION }}:${{ hashFiles('scripts/setup-comfy.sh', 'scripts/comfy-pins.sh') }}"
 
       - name: Provision ComfyUI
         if: github.ref == 'refs/heads/main'
@@ -166,3 +166,41 @@ jobs:
       - name: Contract check against a real ComfyUI
         if: github.ref == 'refs/heads/main'
         run: deno task test:comfy
+
+  ######################################################################################################################
+  # Issue #65: every bundled workflow, built the way the app queues it (defaults, each bool flipped, each enum option),   #
+  # validated by a real ComfyUI. ComfyUI checks a whole graph before it opens a file, so zero-byte stand-ins with the   #
+  # right names are all the "models" it needs: no GPU, no checkpoint, which is why this one runs on every pull request #
+  # while the SD 1.5 run above stays on main. Its own cache key, because this install has no checkpoint in it and a    #
+  # shared key would hand main a cache it then tops up with 2 GB on every run.                                        #
+  ######################################################################################################################
+  bundled-graphs:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: ${{ env.DENO_VERSION }}
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Cache the ComfyUI install (no checkpoint)
+        uses: actions/cache@v6
+        with:
+          path: ~/.forgeui-comfy
+          key: "comfy-graphs:${{ runner.os }}:py${{ env.PYTHON_VERSION }}:${{ hashFiles('scripts/setup-comfy.sh', 'scripts/comfy-pins.sh') }}"
+
+      - name: Provision ComfyUI without weights
+        run: deno task comfy:setup
+        env:
+          FORGEUI_COMFY_CHECKPOINT: "0"
+
+      - name: Validate every bundled workflow against a real ComfyUI
+        run: deno task test:comfy:graphs

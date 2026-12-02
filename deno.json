@@ -9,6 +9,7 @@
     "comfy:setup": "bash scripts/setup-comfy.sh",
     "comfy:serve": "deno run --allow-all scripts/with_comfy.ts --serve",
     "test:comfy": "deno run --allow-all scripts/with_comfy.ts deno test --allow-env --allow-net --allow-read --allow-run --allow-write tests/contract/",
+    "test:comfy:graphs": "deno run --allow-all scripts/with_comfy.ts deno test --allow-env --allow-net --allow-read --allow-run --allow-write tests/contract/bundled_graphs_test.ts",
     "check": "deno check src tests",
     "fmt": "deno fmt",
     "lint": "deno lint",

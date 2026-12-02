@@ -73,6 +73,8 @@ UPDATE_GOLDEN=1 deno task test       # accept new golden files, never silently
 deno task comfy:setup                # once: a pinned ComfyUI, CPU torch, SD 1.5
 deno task comfy:serve                # run that ComfyUI in the foreground
 deno task test:comfy                 # §14.1 contract check + the app-level run
+deno task test:comfy:graphs          # every bundled workflow validated by real ComfyUI (no weights;
+                                     #   FORGEUI_COMFY_CHECKPOINT=0 deno task comfy:setup skips SD 1.5)
 deno task test:e2e:comfy             # the browser half, including the editor
 
 deno task qa                         # every screen and state as one HTML contact sheet
