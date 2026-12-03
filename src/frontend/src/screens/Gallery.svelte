@@ -557,6 +557,7 @@
                 output={row.output}
                 selected={selectedId === row.output.id}
                 onopen={select}
+                full={tileSize === "large"}
               />
             </div>
           {/if}

@@ -46,6 +46,46 @@ export function waveformUrl(url: string | null | undefined): string | null {
 }
 
 /**
+ * The longer side of a thumbnail, in pixels. It must equal the server's
+ * `THUMB_EDGE` (`src/media/thumbnail.ts`), and a Deno test holds the two
+ * together (`tests/unit/thumbnail_url_test.ts`).
+ */
+export const THUMB_EDGE = 500;
+
+/**
+ * The 500px WebP that stands in for an image or video in a grid (§3.2,
+ * §11.5).
+ *
+ * Derived from the media URL, as the waveform is, so no API shape has to
+ * carry a second path: `/api/media/outputs/…/01J-0.png` →
+ * `/api/thumbnails/500/outputs/…/01J-0.png`, the same layout as the folder
+ * it is served from. The server never draws on request — completion, a new
+ * sample and the boot migration do — and answers 404 for one it has not
+ * drawn, which `MediaThumb` falls back from.
+ *
+ * The browser keeps a thumbnail for a year without asking again, which is
+ * safe because the URL names everything that decides the picture: the
+ * media's path, which never holds other bytes, the size, and the format
+ * (the server's `.webp`). Another size is another URL, so nothing stale is
+ * ever shown under it. Null for sound (its picture is the waveform) and for
+ * anything that is not one of the app's media URLs.
+ */
+const MEDIA_PREFIX = "/api/media/";
+const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp", ".gif"];
+
+export function thumbnailUrl(url: string | null | undefined): string | null {
+  if (!url || !url.startsWith(MEDIA_PREFIX)) return null;
+  const path = url.split(/[?#]/)[0] ?? "";
+  const dot = path.lastIndexOf(".");
+  if (dot < 0) return null;
+  const ext = path.slice(dot).toLowerCase();
+  if (!IMAGE_EXTENSIONS.includes(ext) && !VIDEO_EXTENSIONS.includes(ext)) {
+    return null;
+  }
+  return `/api/thumbnails/${THUMB_EDGE}/${path.slice(MEDIA_PREFIX.length)}`;
+}
+
+/**
  * A video element shows nothing until it has decoded a frame, and
  * `preload="metadata"` alone often leaves a black plate. Seeking a fraction
  * of a second in gives the browser a frame to paint, which is what makes a

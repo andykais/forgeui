@@ -39,7 +39,7 @@ export interface Resized {
  * `min(iw, N)` × `min(ih, N)` is the box and `decrease` fits into it, so a
  * frame already smaller than the box comes out the size it went in.
  */
-function scaleFilter(maxEdge: number, even: boolean): string {
+export function scaleFilter(maxEdge: number, even: boolean): string {
   return `scale=w='min(iw,${maxEdge})':h='min(ih,${maxEdge})'` +
     `:force_original_aspect_ratio=decrease` +
     // H.264 in 4:2:0 wants even dimensions; a picture does not care.

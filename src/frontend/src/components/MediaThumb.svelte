@@ -3,6 +3,7 @@
     isAudioUrl,
     isVideoUrl,
     posterFrame,
+    thumbnailUrl,
     waveformUrl,
   } from "../lib/media.ts";
 
@@ -20,11 +21,14 @@
     /** `image` / `video` where it is known; otherwise read from the URL. */
     kind?: string | null;
     alt?: string;
-    /** Off the critical path: a grid of these should not fetch all at once. */
+    /**
+     * Off the critical path: a grid of these should not fetch all at once.
+     * On unless a caller says otherwise — the Models page draws thousands.
+     */
     lazy?: boolean;
   }
 
-  let { src, kind = null, alt = "", lazy = false }: Props = $props();
+  let { src, kind = null, alt = "", lazy = true }: Props = $props();
 
   const video = $derived(kind ? kind === "video" : isVideoUrl(src));
   /**
@@ -36,17 +40,36 @@
   const picture = $derived(audio ? waveformUrl(src) : src);
 
   /**
-   * And if that picture is not there — no ffmpeg on the machine, a file
-   * deleted underneath — nothing is better than a broken plate.
+   * An image or video is drawn by its 500px WebP (§3): one small `<img>`,
+   * lazy, cached for a year — never the full-size file, and never a
+   * `<video>` that fetches a clip to show one frame. That is what made a
+   * Models page of two thousand LoRAs crawl.
    */
+  const thumb = $derived(audio ? null : thumbnailUrl(src));
+
+  /**
+   * And if that picture is not there — no ffmpeg on the machine, a file
+   * deleted underneath — the thumbnail falls back to the media itself, and
+   * failing that, nothing is better than a broken plate.
+   */
+  let thumbFailed = $state(false);
   let broken = $state(false);
   $effect(() => {
     picture;
+    thumbFailed = false;
     broken = false;
   });
 </script>
 
-{#if picture && !broken}
+{#if thumb && !thumbFailed}
+  <img
+    src={thumb}
+    {alt}
+    loading={lazy ? "lazy" : undefined}
+    decoding="async"
+    onerror={() => (thumbFailed = true)}
+  />
+{:else if picture && !broken}
   {#if video}
     <!--
       Muted and silent: a wall of thumbnails is not something to hear, and a
@@ -55,12 +78,7 @@
       seeks a fraction in for a frame to paint.
     -->
     <!-- svelte-ignore a11y_media_has_caption -->
-    <video
-      src={posterFrame(picture)}
-      muted
-      playsinline
-      preload="metadata"
-      tabindex="-1"
+    <video src={posterFrame(picture)} muted playsinline preload="metadata" tabindex="-1"
     ></video>
   {:else}
     <img

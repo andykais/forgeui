@@ -127,3 +127,7 @@ CREATE TABLE node_timings (       -- for progress estimation
   ewma_ms REAL NOT NULL, samples INTEGER NOT NULL,
   PRIMARY KEY (workflow_hash, node_id)
 );
+
+CREATE TABLE file_migrations (    -- one-off work on media files, by name (§3.2)
+  name TEXT PRIMARY KEY, done_at INTEGER NOT NULL
+);

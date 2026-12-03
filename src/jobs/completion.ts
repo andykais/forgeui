@@ -16,6 +16,7 @@ import type { ComfyImageRef } from "../comfy/events.ts";
 import { sha256Hex } from "../workflows/hash.ts";
 import type { Manifest, WorkflowKind } from "../workflows/types.ts";
 import { readAudio } from "../media/audio.ts";
+import { writeThumbnail } from "../media/thumbnail.ts";
 import { waveformColour } from "../media/tone.ts";
 import { paramApplies } from "../workflows/visibility.ts";
 import { collectModels } from "./models.ts";
@@ -234,6 +235,9 @@ export async function completeJob(
     const audio = kind === "audio"
       ? await readAudio(destination, waveformColour(tone))
       : null;
+    // Every picture and video gets its 500px WebP now, so the first grid that
+    // shows it does not wait on ffmpeg (§3). Best-effort, like the waveform.
+    await writeThumbnail(paths, `${relativeDir}/${name}`);
     moved.push({
       id: `${job.id}-${index}`,
       node: entry.node,

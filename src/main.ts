@@ -1,5 +1,11 @@
 import type { Database } from "./db/sqlite.ts";
 import { backfillPixelHashes } from "./outputs/pixels.ts";
+import { migrateThumbnails, THUMBNAIL_MIGRATION } from "./media/thumbnail.ts";
+import {
+  fileMigrationDone,
+  markFileMigrationDone,
+  mediaPathsForThumbnails,
+} from "./db/queries.ts";
 import {
   assertAbsoluteModelFolders,
   ConfigError,
@@ -168,6 +174,19 @@ async function startAppWith(
     await jobs.sweepAtStartup();
     // Deletions whose undo window closed while the app was down (§11.2).
     await outputs.resumeDeletions();
+    // Thumbnails for every image and video from before they existed (§3.2):
+    // once, before the server answers, recorded in `file_migrations` when
+    // it ends. Nothing draws one on request, so this is where all of it is.
+    await migrateThumbnails({
+      paths,
+      stored: fileMigrationDone(db, THUMBNAIL_MIGRATION)
+        ? []
+        : mediaPathsForThumbnails(db),
+      isDone: () => fileMigrationDone(db, THUMBNAIL_MIGRATION),
+      markDone: () =>
+        markFileMigrationDone(db, THUMBNAIL_MIGRATION, Date.now()),
+      log,
+    });
     server = await startHttpServer(ctx);
   } catch (cause) {
     db.close();
@@ -359,6 +378,11 @@ export async function main(argv: string[]): Promise<number> {
         if (result.removed.length > 0) {
           console.log(
             `dropped ${result.removed.length} rows whose files are gone`,
+          );
+        }
+        if (result.thumbnails_removed > 0) {
+          console.log(
+            `removed ${result.thumbnails_removed} thumbnails whose media is gone`,
           );
         }
         for (const error of result.errors) {

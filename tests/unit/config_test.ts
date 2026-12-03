@@ -113,6 +113,7 @@ Deno.test("first run creates the whole data directory layout", async () => {
         paths.inputs,
         paths.samples,
         paths.modelsMeta,
+        paths.thumbnails,
         paths.staging,
         paths.comfyInput,
       ]

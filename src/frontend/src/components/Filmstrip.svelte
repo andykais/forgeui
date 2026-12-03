@@ -3,6 +3,7 @@
   import ChevronUp from "@lucide/svelte/icons/chevron-up";
   import type { Job, Output } from "../types.ts";
   import { startOutputDrag } from "../lib/drag.ts";
+  import { thumbnailUrl } from "../lib/media.ts";
   import { app } from "../stores/app.svelte.ts";
   import { queuePosition } from "../lib/queue.ts";
 
@@ -94,7 +95,12 @@
         >
           {#if output.kind === "video"}
             <!-- svelte-ignore a11y_media_has_caption -->
-            <video src={output.media_url} muted preload="metadata"></video>
+            <video
+              src={output.media_url}
+              poster={thumbnailUrl(output.media_url) ?? undefined}
+              muted
+              preload="none"
+            ></video>
           {:else if output.kind === "audio"}
             {#if output.waveform_url}
               <img
@@ -104,7 +110,12 @@
               />
             {/if}
           {:else}
-            <img src={output.media_url} alt={output.prompt ?? output.id} />
+            <img
+              src={thumbnailUrl(output.media_url) ?? output.media_url}
+              alt={output.prompt ?? output.id}
+              loading="lazy"
+              decoding="async"
+            />
           {/if}
         </button>
       {/each}

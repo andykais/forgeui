@@ -759,6 +759,62 @@ export function listLiveOutputs(db: Database): OutputRow[] {
   ).values<OutputRecord>().map(toOutput);
 }
 
+/**
+ * The stored path of every live output and every sample: what the thumbnail
+ * migration walks (§3.2). Newest first, so an interrupted run has already
+ * drawn the pictures people are about to look at.
+ */
+export function mediaPathsForThumbnails(db: Database): string[] {
+  return db.prepare(
+    `SELECT path FROM (
+       SELECT path, created_at FROM outputs
+        WHERE deleted_at IS NULL AND kind IN ('image', 'video')
+       UNION ALL
+       SELECT path, created_at FROM samples WHERE kind IN ('image', 'video')
+     ) ORDER BY created_at DESC`,
+  ).values<[string]>().map(([path]) => path);
+}
+
+/**
+ * Every media path the database still names — live outputs, outputs deleted
+ * after `deletedSince` (inside their undo window, which a restore needs), and
+ * samples: what a thumbnail may belong to (§3.2). The rest are orphans for
+ * `reindex` to remove.
+ */
+export function knownMediaPaths(
+  db: Database,
+  deletedSince: number,
+): Set<string> {
+  const rows = db.prepare(
+    `SELECT path FROM outputs
+      WHERE deleted_at IS NULL OR deleted_at > ?
+     UNION ALL SELECT path FROM samples`,
+  ).values<[string]>(deletedSince);
+  return new Set(rows.map(([path]) => path));
+}
+
+/** Whether a file migration (§3.2) has run to the end. */
+export function fileMigrationDone(db: Database, name: string): boolean {
+  return db.prepare(`SELECT 1 FROM file_migrations WHERE name = ?`)
+    .value<[number]>(name) !== undefined;
+}
+
+export function markFileMigrationDone(
+  db: Database,
+  name: string,
+  at: number,
+): void {
+  db.prepare(
+    `INSERT INTO file_migrations (name, done_at) VALUES (?, ?)
+       ON CONFLICT(name) DO UPDATE SET done_at = excluded.done_at`,
+  ).run(name, at);
+}
+
+/** Run a file migration again on the next boot. */
+export function forgetFileMigration(db: Database, name: string): void {
+  db.prepare(`DELETE FROM file_migrations WHERE name = ?`).run(name);
+}
+
 export function allOutputIds(db: Database): string[] {
   return db.prepare(`SELECT id FROM outputs`).values<[string]>().map(([id]) =>
     id

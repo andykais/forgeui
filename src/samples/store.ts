@@ -30,6 +30,7 @@ import {
   type SidecarOutput,
 } from "../jobs/sidecar.ts";
 import { mediaUrl } from "../outputs/store.ts";
+import { removeThumbnail, writeThumbnail } from "../media/thumbnail.ts";
 import {
   type InfotextFields,
   type InfotextFormat,
@@ -358,6 +359,7 @@ export class SampleStore {
     const sample = this.require(id);
     await removeFile(diskPath(this.#paths, sample.path));
     await removeFile(diskPath(this.#paths, sample.sidecar_path));
+    await removeThumbnail(this.#paths, sample.path);
     clearThumbPath(this.#db, sample.path);
     deleteSampleRow(this.#db, id);
     return sample;
@@ -394,6 +396,8 @@ export class SampleStore {
       created_at: input.createdAt ?? this.#now(),
     };
     insertSample(this.#db, row, input.sha256);
+    // A sample is drawn in a grid too (§3.2); best-effort, like an output's.
+    await writeThumbnail(this.#paths, row.path);
     return this.view(row);
   }
 

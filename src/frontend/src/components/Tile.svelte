@@ -3,6 +3,7 @@
   import type { Output } from "../types.ts";
   import { clock } from "../lib/format.ts";
   import { startOutputDrag } from "../lib/drag.ts";
+  import { thumbnailUrl } from "../lib/media.ts";
 
   /**
    * One media tile (§11.5): always a square cell with the whole image fitted
@@ -21,9 +22,23 @@
     output: Output;
     selected?: boolean;
     onopen?: (output: Output) => void;
+    /**
+     * Draw the full-size file rather than the 500px thumbnail: the large
+     * tile size, where a cell can be wider than a thumbnail is tall.
+     */
+    full?: boolean;
   }
 
-  let { output, selected = false, onopen }: Props = $props();
+  let { output, selected = false, onopen, full = false }: Props = $props();
+
+  /** The 500px WebP (§3), falling back to the file if there is none. */
+  const thumb = $derived(thumbnailUrl(output.media_url));
+  let thumbFailed = $state(false);
+  $effect(() => {
+    output.media_url;
+    thumbFailed = false;
+  });
+  const picture = $derived(!full && thumb && !thumbFailed ? thumb : output.media_url);
 
   let video = $state<HTMLVideoElement | undefined>(undefined);
   const isVideo = $derived(output.kind === "video");
@@ -52,10 +67,11 @@
       <video
         bind:this={video}
         src={output.media_url}
+        poster={thumb ?? undefined}
         muted
         loop
         playsinline
-        preload="metadata"
+        preload={thumb ? "none" : "metadata"}
       ></video>
     {:else if isAudio}
       <!--
@@ -69,7 +85,15 @@
         {/if}
       </span>
     {:else}
-      <img src={output.media_url} alt={output.prompt ?? output.id} loading="lazy" />
+      <img
+        src={picture}
+        alt={output.prompt ?? output.id}
+        loading="lazy"
+        decoding="async"
+        onerror={() => {
+          if (picture !== output.media_url) thumbFailed = true;
+        }}
+      />
     {/if}
   </button>
 

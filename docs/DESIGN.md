@@ -88,6 +88,9 @@ app to ComfyUI's lifecycle for no benefit.
     <file>.<ext>
     <file>.json             sidecar, same schema as outputs
   models-meta/<model_hash>/ thumbnails, civitai json, notes (§8.1)
+  thumbnails/               WebP of every image and video, a folder per size; a cache (§3.2)
+    500/outputs/YYYY/MM/DD/<jobid>-<n>.png.webp
+    500/samples/<model_hash>/<file>.<ext>.webp
   staging/                  ComfyUI writes here; app moves files out
   comfy-input/              ComfyUI reads inputs here; cache, swept on startup
 ```
@@ -109,6 +112,65 @@ no reindex is needed:
 - **Moving `<appdata>`** whole: start with the new `--data-dir`.
 - **Moving the outputs**: stop the app, move the folder, set `outputs.dir` to
   where it went, start the app.
+
+### 3.2 Thumbnails
+Every image and video is drawn in a grid by a **500px WebP** (longer side,
+never enlarged, alpha kept; a video's first frame), at
+`thumbnails/500/<stored path>.webp`. The extension is appended rather than
+replaced so `a.png` and `a.mp4` never share one. The size is the folder and
+the format is the suffix, so drawing them another way is another path — a
+stale file is never served under the new name. It is a cache, not a
+record: nothing in `app.db` or a sidecar names it, the path is derived from
+the media's stored path, and nothing is lost by deleting the folder — delete
+its `file_migrations` row with it and the next boot draws them all again. It is keyed by the stored path, not the disk, so it lives under
+`<appdata>` even when `outputs.dir` moves the outputs, and moving them
+invalidates nothing. Sound has none — its picture is the waveform (§2.2 of
+DESIGN-AUDIO).
+
+- **Drawn** by ffmpeg in two places, both where media is made: at
+  completion, for every output, and when a sample is added. **Never on
+  request**: the route serves what is on disk or answers 404, so the cost
+  of drawing is never spread over weeks of scrolling.
+- **Migrated** once for everything that predates thumbnails: at boot, after
+  the schema migrations and before the server answers, every live output
+  and sample is walked newest first and anything missing is drawn, several
+  ffmpeg processes at once, with progress in the log
+  (`thumbnails: 1200/5400 (22%)`). When it ends it writes
+  `thumbnails-500` into `file_migrations` (§7), and later boots skip it
+  without walking anything. Once complete it deletes every other folder in
+  `thumbnails/`, which is how a change of size leaves nothing behind. An interrupted run starts again next boot and
+  skips what it already drew. A file ffmpeg cannot read is logged and does
+  not stop it. With no ffmpeg it does not run and is not recorded, so it
+  runs once ffmpeg is installed. `reindex` deletes the row, so outputs it
+  brings in are checked on the next boot. Another size is another name
+  (`thumbnails-768`) and another folder, so it runs again over every file.
+- **Removed** with its media: when an output's undo window closes, and when
+  a sample is deleted. Media deleted outside the app (a file manager) loses
+  its row at the next `reindex`, which then deletes every thumbnail no row
+  names — live outputs, outputs deleted in the last day, samples — and the
+  folders that leaves empty, skipping files written in the last ten minutes
+  (a job draws its thumbnail before its row exists). So the folder holds
+  what the library holds, not everything it ever held: about 2–3% of the
+  media it pictures.
+- **Served** at a URL laid out as the folder is:
+  `/api/thumbnails/500/outputs/…/01J-0.png` is
+  `thumbnails/500/outputs/…/01J-0.png.webp`. The client derives it from the
+  media URL, with its own copy of the size, which a test holds equal to the
+  server's. Another size, or a size that is not a number, is a 404 (400).
+- **Cached for good** by the browser (`max-age=31536000, immutable`), which
+  is safe because the URL names everything that decides the picture: the
+  media's stored path, which never holds other bytes, and the size. A
+  change of size is a new URL, so a browser never shows a stale thumbnail
+  under it. No app version is in the URL. It would only matter for a
+  release that redrew thumbnails at the same size (another quality, say),
+  which this layout does not express; if that is ever wanted, the size
+  segment becomes a name for the whole recipe.
+- **In the browser** `immutable` means "never revalidate", not "keep for
+  ever": the browser's own cache budget evicts the least recently used.
+  Thumbnails of deleted media and of an old size are never asked for again
+  and age out of it.
+- **Without ffmpeg** the route answers 404 (uncached) and the client draws
+  the media itself, as it did before thumbnails.
 
 ### 3.1 Configuration and first run
 Settings must be expressible before the app has ever run, so they do not live
@@ -978,6 +1040,10 @@ CREATE TABLE node_timings (       -- for progress estimation
   ewma_ms REAL NOT NULL, samples INTEGER NOT NULL,
   PRIMARY KEY (workflow_hash, node_id)
 );
+
+CREATE TABLE file_migrations (    -- one-off work on media files, by name (§3.2)
+  name TEXT PRIMARY KEY, done_at INTEGER NOT NULL
+);
 ```
 
 Model hashing runs in a background worker; a model is re-hashed only if
@@ -1744,9 +1810,15 @@ table toggle** — small tiles, large tiles, table — stored per screen.
   goes through one component that picks `<video>` or `<img>`, from the `kind`
   where the caller has it and the extension where all it has is a URL. An
   `<img>` pointed at an mp4 draws the browser's broken-image outline, which
-  is what every video workflow used to show. A video thumbnail is muted and
-  seeks a fraction of a second in, because `preload="metadata"` alone leaves
-  a black plate with no frame decoded. **A video output can be a model's
+  is what every video workflow used to show. *Amended:* an image or video is
+  drawn by its WebP thumbnail (§3.2) as a lazy `<img>`, never the full-size
+  file and never a `<video>` that fetches a clip to show one frame — a
+  Models page of two thousand LoRAs crawled on exactly that. Only when the
+  thumbnail is missing does it fall back to the media: a video then is muted
+  and seeks a fraction of a second in, because `preload="metadata"` alone
+  leaves a black plate with no frame decoded. Gallery and Generate tiles use
+  the thumbnail at the small tile size (a video tile takes it as its poster
+  and loads the clip only on hover) and the full file at the large one. **A video output can be a model's
   thumbnail**: the query behind it excluded them, so a model that only makes
   videos had an empty plate for ever.
 - **A video plays when it is opened**, and only one element plays at a time:
@@ -2301,6 +2373,9 @@ DELETE /api/outputs/:id                 soft delete (sets deleted_at); file remo
 POST /api/outputs/:id/restore           undo within the window (clears deleted_at)
 POST /api/system/free_vram              ask ComfyUI to unload its models (`/free`); a verb, the caller decides when
 GET  /api/media/*                       serves outputs/inputs/samples
+GET  /api/thumbnails/:size/*            the WebP of the media at the same path (§3.2): /api/thumbnails/500/outputs/…;
+                                        never draws; cached immutable; 400 when :size is not a number; 404 (no-store)
+                                        for another size or when there is none (sound, no ffmpeg)
 GET  /api/media/*?max_edge=N             a smaller copy, whole frame, never enlarged (64 ≤ N ≤ 4096): a picture as JPEG,
                                         a video as low-bitrate H.264 MP4 with its sound; audio is served as-is.
                                         Made by ffmpeg per request, not cached; 503 when there is no ffmpeg (DESIGN-AGENT-LOOP §6.3)
@@ -2332,7 +2407,7 @@ GET  /api/telemetry/reports             the catalogue: id, title, the value's un
 GET  /api/telemetry/:report/series      the lines to draw: [{key, points:[{id, at, value}]}], oldest first, running totals already
                                         accumulated for a cumulative report; `truncated` when the cap bit
 GET  /api/telemetry/:report/entries     the table: keyset paginated on (at, id) newest first, each row carrying its raw `data`
-POST /api/maintenance/reindex
+POST /api/maintenance/reindex             → {sidecars, outputs, jobs_created, output_models, removed[], thumbnails_removed, errors[]}
 POST /api/maintenance/sweep-staging
 POST /api/maintenance/sweep-inputs      {dry_run: bool} → {count, bytes, files[]}; dry_run feeds the preview
 POST /api/maintenance/rescan-models     → {models, queued, imports: {batches, samples}, progress}; `imports` is what the pass is

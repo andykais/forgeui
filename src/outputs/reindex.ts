@@ -4,10 +4,12 @@ import { type DataPaths, storedOutputPath } from "../config/paths.ts";
 import {
   allOutputIds,
   deleteOutputRow,
+  forgetFileMigration,
   insertOutput,
   insertOutputModels,
   insertRebuiltJob,
   jobExists,
+  knownMediaPaths,
   type OutputRow,
   rebuildOutputsFts,
   refreshModelUsage,
@@ -19,6 +21,7 @@ import type { MediaSource, Origin, TemplateRef } from "../db/queries.ts";
 import { pixelHash, readPngSize } from "../jobs/png.ts";
 import { parseSidecar, type Sidecar } from "../jobs/sidecar.ts";
 import { sha256Hex } from "../workflows/hash.ts";
+import { pruneThumbnails, THUMBNAIL_MIGRATION } from "../media/thumbnail.ts";
 
 /**
  * The sidecar's `origin` block (§6.2), as the row holds it.
@@ -92,6 +95,8 @@ export interface ReindexResult {
   output_models: number;
   /** Rows whose files are no longer on disk. */
   removed: string[];
+  /** Thumbnails whose media no row names any more (§3.2). */
+  thumbnails_removed: number;
   errors: { path: string; message: string }[];
 }
 
@@ -155,6 +160,7 @@ export async function reindex(options: ReindexOptions): Promise<ReindexResult> {
     jobs_created: 0,
     output_models: 0,
     removed: [],
+    thumbnails_removed: 0,
     errors: [],
   };
   const seen = new Set<string>();
@@ -281,6 +287,17 @@ export async function reindex(options: ReindexOptions): Promise<ReindexResult> {
   }
 
   rebuildOutputsFts(db);
+  // Reindex can bring in outputs from before thumbnails, or from another
+  // install; the next boot's thumbnail migration checks them all again and
+  // draws what is missing (§3.2).
+  forgetFileMigration(db, THUMBNAIL_MIGRATION);
+  // And the thumbnails of rows it just dropped — media deleted outside the
+  // app — go too; nothing else would ever remove them. An output deleted in
+  // the last day keeps its own: its undo window may still be open.
+  result.thumbnails_removed = await pruneThumbnails(
+    paths,
+    knownMediaPaths(db, Date.now() - 24 * 60 * 60 * 1000),
+  );
   // `output_count` and `last_used_at` are derived from what was just rebuilt.
   refreshModelUsage(db);
   return result;
