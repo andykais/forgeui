@@ -501,7 +501,7 @@
                   {#if runId}
                     {@const shown = runs.find((r) => r.id === runId)}
                     {#if shown}
-                      <p class="command mono dim">{shown.command} · {shown.host}</p>
+                      <p class="command mono dim">ran on {shown.host} · pid {shown.pid}</p>
                     {/if}
                     <pre class="log mono">{log || "(nothing logged yet)"}</pre>
                   {/if}
