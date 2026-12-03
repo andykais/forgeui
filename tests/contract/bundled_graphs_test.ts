@@ -5,7 +5,12 @@ import {
 } from "../../src/workflows/loader.ts";
 import { coerceParams } from "../../src/workflows/coerce.ts";
 import { rewriteGraph } from "../../src/workflows/rewrite.ts";
-import type { ApiGraph, Manifest, Param } from "../../src/workflows/types.ts";
+import type {
+  ApiGraph,
+  LayoutBox,
+  Manifest,
+  Param,
+} from "../../src/workflows/types.ts";
 import { tinyPng } from "../fixtures/png.ts";
 import { tinyWav } from "../fixtures/wav.ts";
 import { COMFY_URL, contractTest, INPUT_DIR, PLACEHOLDER_DIR } from "./env.ts";
@@ -30,11 +35,23 @@ import { COMFY_URL, contractTest, INPUT_DIR, PLACEHOLDER_DIR } from "./env.ts";
  * - the defaults,
  * - each bool param flipped,
  * - each option of each enum param,
+ * - each int and float param at its manifest's `min` and at its `max`,
+ * - each boxes param with a filled layout,
+ * - every bool param flipped at once,
  *
- * because a switch or an enum decides which nodes run and what they hold. A
- * new workflow is covered by adding it; a new node pack needs its pin in
+ * because a switch or an enum decides which nodes run and what they hold,
+ * and ComfyUI refuses a number outside the node's own range. A new workflow
+ * is covered by adding it; a new node pack needs its pin in
  * `scripts/comfy-pins.sh`; a new kind of input file needs a line in
  * {@link inputFile}.
+ *
+ * Not tried: other combinations of switches and enums than the two above,
+ * since the count multiplies, and `size`, whose manifest declares no range.
+ * Model files are found by extension ({@link MODEL_FILE}); a loader that
+ * takes a name with no extension fails here as "value not in list" until the
+ * pattern learns it, loudly rather than silently. All model files share one
+ * placeholder folder that every loader lists, so whether a model of a given
+ * class sits in a folder its loader can see is not checked here.
  *
  * ```sh
  * FORGEUI_COMFY_CHECKPOINT=0 deno task comfy:setup   # once; no weights needed
@@ -45,8 +62,12 @@ import { COMFY_URL, contractTest, INPUT_DIR, PLACEHOLDER_DIR } from "./env.ts";
  * errors, what the outputs look like (docs/HARDWARE-CHECKLIST.md).
  */
 
-/** File extensions ComfyUI loads weights from; a value ending in one is a model file. */
-const MODEL_FILE = /\.(safetensors|sft|ckpt|pt|pt2|pth|bin|pkl|gguf|onnx)$/i;
+/**
+ * File extensions ComfyUI loads from a model folder (weights, and the configs
+ * `CheckpointLoader` and the like take); a value ending in one is a model file.
+ */
+const MODEL_FILE =
+  /\.(safetensors|sft|ckpt|pt|pt2|pth|bin|pkl|gguf|onnx|yaml|json)$/i;
 
 /** One stand-in per input kind, written into ComfyUI's input folder. */
 function inputFile(type: Param["type"]): [string, Uint8Array] | null {
@@ -90,19 +111,61 @@ function baseAnswers(manifest: Manifest): Record<string, unknown> {
   return answers;
 }
 
-/** The defaults, then one change at a time: each bool flipped, each enum option. */
+/**
+ * A layout with one of each kind of box, so every field `CreateBoundingBoxes`
+ * reads is filled and the character list is not empty.
+ */
+const LAYOUT: LayoutBox[] = [
+  { type: "obj", bbox: [0, 0, 1000, 1000], desc: "a misty valley" },
+  {
+    type: "obj",
+    bbox: [300, 150, 1000, 850],
+    desc: "a kneeling knight",
+    character: true,
+  },
+  {
+    type: "text",
+    bbox: [40, 0, 300, 1000],
+    desc: "huge serif capitals",
+    text: "FORGE",
+    color_palette: ["#c8a04a", "#1d1d1d"],
+  },
+];
+
+/**
+ * The defaults, then one change at a time (each bool flipped, each enum
+ * option, each number at its manifest's min and max, a filled layout), then
+ * every bool flipped at once.
+ */
 function variants(manifest: Manifest): [string, Record<string, unknown>][] {
   const out: [string, Record<string, unknown>][] = [["defaults", {}]];
+  const allFlipped: Record<string, unknown> = {};
   for (const param of manifest.params) {
     if (param.type === "bool") {
       const flipped = !(param.default ?? false);
       out.push([`${param.key}=${flipped}`, { [param.key]: flipped }]);
+      allFlipped[param.key] = flipped;
     }
     if (param.type === "enum") {
       for (const option of param.options ?? []) {
         out.push([`${param.key}=${option}`, { [param.key]: option }]);
       }
     }
+    // A manifest range wider than the node's is refused only once a user
+    // reaches the end of it.
+    if (param.type === "int" || param.type === "float") {
+      for (const bound of [param.min, param.max]) {
+        if (bound !== undefined) {
+          out.push([`${param.key}=${bound}`, { [param.key]: bound }]);
+        }
+      }
+    }
+    if (param.type === "boxes") {
+      out.push([`${param.key}=layout`, { [param.key]: LAYOUT }]);
+    }
+  }
+  if (Object.keys(allFlipped).length > 1) {
+    out.push(["every bool flipped", allFlipped]);
   }
   return out;
 }

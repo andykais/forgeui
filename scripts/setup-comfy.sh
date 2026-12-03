@@ -87,7 +87,14 @@ install_pack() {
     "$VENV_DIR/bin/python" -m pip install --quiet -r "$dir/requirements.txt"
   fi
 }
-install_pack ComfyUI-Breeze-TTS-2 "$BREEZE_NODES_REPO" "$BREEZE_NODES_COMMIT"
+# Every pack comfy-pins.sh declares as <NAME>_NODES_REPO + <NAME>_NODES_COMMIT,
+# cloned under its repository's own name, so adding one is a change to that
+# file alone.
+for repo_var in $(compgen -A variable | grep '_NODES_REPO$'); do
+  commit_var="${repo_var%_REPO}_COMMIT"
+  repo="${!repo_var}"
+  install_pack "$(basename "$repo" .git)" "$repo" "${!commit_var:?$commit_var is not set in comfy-pins.sh}"
+done
 
 step "Checkpoint $MODEL_FILE"
 mkdir -p "$MODEL_DIR"

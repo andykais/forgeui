@@ -5,6 +5,10 @@
 #
 # A pack is pinned to a commit, not a branch: a pack that moves under you is
 # the likeliest source of "it worked last week" (docs/DESIGN-AUDIO.md §6).
+#
+# A pack is two lines, <NAME>_NODES_REPO and <NAME>_NODES_COMMIT:
+# setup-comfy.sh installs every pair it finds here, into a folder named after
+# the repository. Give the Containerfile the same two ARGs.
 
 COMFY_VERSION=v0.46.4
 

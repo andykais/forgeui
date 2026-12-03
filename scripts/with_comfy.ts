@@ -100,6 +100,22 @@ async function modelFolderKeys(
   return keys.filter((key) => key !== "custom_nodes");
 }
 
+/**
+ * The model folder keys the running server has, which unlike
+ * {@link modelFolderKeys} includes any a node pack registers as it loads.
+ * ComfyUI reads `--extra-model-paths-config` before it imports custom nodes,
+ * so a pack's key can only be learned from a server that has started.
+ */
+async function serverModelFolderKeys(url: string): Promise<string[]> {
+  const response = await fetch(`${url}/models`);
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`GET ${url}/models answered ${response.status}`);
+  }
+  const keys = await response.json() as string[];
+  return keys.filter((key) => key !== "custom_nodes");
+}
+
 /** A second extra_model_paths.yaml: the placeholder folder under every key. */
 async function writePlaceholderPaths(
   file: string,
@@ -193,11 +209,10 @@ async function main(): Promise<number> {
   const placeholderDir = join(dataDir, "placeholder-models");
   await Deno.mkdir(placeholderDir, { recursive: true });
   const placeholderPaths = join(dataDir, "placeholder_model_paths.yaml");
-  await writePlaceholderPaths(
-    placeholderPaths,
-    placeholderDir,
-    await modelFolderKeys(python, comfyDir),
-  );
+  const placeholderKeys = new Set(await modelFolderKeys(python, comfyDir));
+  await writePlaceholderPaths(placeholderPaths, placeholderDir, [
+    ...placeholderKeys,
+  ]);
 
   // Nothing under test may fetch weights. The Containerfile sets the same
   // two; huggingface_hub and transformers honour them, so a node that reaches
@@ -230,14 +245,16 @@ async function main(): Promise<number> {
   const log = await Deno.open(logPath, { create: true, write: true });
   const encoder = new TextEncoder();
   const tail: string[] = [];
-  const comfy = ComfyProcess.start({
-    launch,
-    onLine: (line) => {
-      log.writeSync(encoder.encode(`${line}\n`));
-      tail.push(line);
-      if (tail.length > 40) tail.shift();
-    },
-  });
+  const start = () =>
+    ComfyProcess.start({
+      launch,
+      onLine: (line) => {
+        log.writeSync(encoder.encode(`${line}\n`));
+        tail.push(line);
+        if (tail.length > 40) tail.shift();
+      },
+    });
+  let comfy = start();
 
   console.log(
     `ComfyUI ${launch.command} (pid ${comfy.pid}) → ${config.comfy.url}`,
@@ -252,6 +269,31 @@ async function main(): Promise<number> {
       Date.now() + READY_TIMEOUT_MS,
       () => comfy.running,
     );
+
+    // A node pack can register a model folder of its own as it loads, after
+    // the placeholder yaml was read. Add any such key and restart once, so
+    // the cost is paid only when a pack actually brings one. A pack that
+    // replaces a key's entry outright, rather than adding a path to it,
+    // would still drop the placeholder; none does today.
+    const added = (await serverModelFolderKeys(config.comfy.url))
+      .filter((key) => !placeholderKeys.has(key));
+    if (added.length > 0) {
+      console.log(
+        `  node packs added model folders ${added.join(", ")}; restarting`,
+      );
+      for (const key of added) placeholderKeys.add(key);
+      await writePlaceholderPaths(placeholderPaths, placeholderDir, [
+        ...placeholderKeys,
+      ]);
+      await comfy.stop();
+      comfy = start();
+      await waitUntilReady(
+        config.comfy.url,
+        Date.now() + READY_TIMEOUT_MS,
+        () => comfy.running,
+      );
+    }
+
     const found = checkpoints(comfyDir);
     console.log(
       `  ready, ${found.length} checkpoint${found.length === 1 ? "" : "s"}${

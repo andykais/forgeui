@@ -8,8 +8,6 @@ import { assertEquals } from "@std/assert";
  * have the tests pass against something no user runs.
  */
 
-const PINNED = ["COMFY_VERSION", "BREEZE_NODES_REPO", "BREEZE_NODES_COMMIT"];
-
 function assignments(text: string, pattern: RegExp): Map<string, string> {
   const out = new Map<string, string>();
   for (const match of text.matchAll(pattern)) out.set(match[1]!, match[2]!);
@@ -25,8 +23,14 @@ Deno.test("the Containerfile ships the ComfyUI and node packs the tests pin", as
     await Deno.readTextFile("Containerfile"),
     /^ARG ([A-Z_]+)=(\S+)$/gm,
   );
-  for (const name of PINNED) {
-    assertEquals(pins.has(name), true, `scripts/comfy-pins.sh has no ${name}`);
+  // Every pin, so a pack added to comfy-pins.sh is held to it without a list
+  // kept here as well.
+  assertEquals(
+    pins.has("COMFY_VERSION"),
+    true,
+    "comfy-pins.sh has no COMFY_VERSION",
+  );
+  for (const name of pins.keys()) {
     assertEquals(
       args.get(name),
       pins.get(name),
