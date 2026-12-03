@@ -1,6 +1,6 @@
 import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
-import { readFileSync } from "node:fs";
+import { appVersion } from "./app-version.ts";
 
 /**
  * The SPA is built into `dist/` and served by the Deno process (§2). In dev
@@ -9,18 +9,10 @@ import { readFileSync } from "node:fs";
  */
 const backend = process.env.FORGEUI_URL ?? "http://127.0.0.1:7777";
 
-/**
- * The app's version, from the one place it is written (`deno.json`), baked
- * into the bundle so thumbnail URLs can carry it (`lib/media.ts`): a release
- * is a new URL, and a year-long browser cache cannot serve an old picture.
- */
-const version: string = JSON.parse(
-  readFileSync(new URL("../../deno.json", import.meta.url), "utf8"),
-).version;
-
 export default defineConfig({
   plugins: [svelte()],
-  define: { __FORGEUI_VERSION__: JSON.stringify(version) },
+  // The app version, for thumbnail URLs (`app-version.ts`).
+  define: { __FORGEUI_VERSION__: JSON.stringify(appVersion()) },
   server: {
     port: 5173,
     proxy: {
