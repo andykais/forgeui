@@ -357,7 +357,10 @@ Deno.test("forge models --queue runs pending links top first and records each", 
     const log = await queue.log(b!.id, b!.latest!.id);
     assertStringIncludes(log.text, `$ forge models --url ${B}`);
     assertStringIncludes(log.text, `asked about ${B}`);
-    assertStringIncludes(log.text, "failed: answered 429");
+    assertStringIncludes(log.text, "answered 429\n");
+    // The last line says how it ended, once; no advice about --overwrite.
+    assertStringIncludes(log.text, "— failed (rate-limited) after ");
+    assert(!log.text.includes("--overwrite"));
 
     // Nothing pending is left: a second worker runs nothing.
     assertEquals((await drain(dataDir, () => Promise.reject())).ran, []);

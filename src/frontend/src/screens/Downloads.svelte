@@ -7,7 +7,7 @@
   import { api, ApiError } from "../api.ts";
   import { app } from "../stores/app.svelte.ts";
   import { navigate, opensElsewhere, router, setQuery } from "../router.svelte.ts";
-  import { clock, relativeTime } from "../lib/format.ts";
+  import { absoluteTime, clock, relativeTime } from "../lib/format.ts";
   import type { DownloadEntry, DownloadRun, DownloadStatus } from "../types.ts";
 
   /**
@@ -180,6 +180,54 @@
     interrupted: "interrupted",
   };
 
+  /**
+   * What the Status column says. A failure is named by its kind —
+   * `rate-limited`, `needs-login`, `not-found` — rather than a bare "failed";
+   * what exactly happened is in the run's log. The hover says it in a line.
+   */
+  function statusOf(entry: DownloadEntry): {
+    label: string;
+    tone: "error" | null;
+    title: string;
+  } {
+    const run = entry.latest;
+    switch (entry.status) {
+      case "failed":
+        return {
+          label: run?.failure ?? "failed",
+          tone: "error",
+          title: run?.reason ?? "",
+        };
+      case "interrupted":
+        return {
+          label: "interrupted",
+          tone: "error",
+          title: "the worker stopped before this run finished",
+        };
+      case "pending":
+        return {
+          label: "pending",
+          tone: null,
+          title: run
+            ? `retry: the last run was ${run.failure ?? LABELS[run.status === "running" ? "interrupted" : run.status]}`
+            : "not run yet",
+        };
+      case "succeeded":
+      case "skipped":
+        return {
+          label: LABELS[entry.status],
+          tone: null,
+          title: run ? didWhat(run) || run.result?.note || "" : "",
+        };
+      default:
+        return {
+          label: LABELS[entry.status],
+          tone: null,
+          title: run ? `on ${run.host}` : "",
+        };
+    }
+  }
+
   /** How long a run took, or has taken so far; a dead one stops at its last beat. */
   function elapsed(entry: DownloadEntry): string {
     const run = entry.latest;
@@ -219,7 +267,7 @@
     const when = entry.latest?.finished_at
       ? relativeTime(Date.parse(entry.latest.finished_at))
       : null;
-    return when ? `${LABELS[entry.status]} ${when}` : LABELS[entry.status];
+    return when ? `${statusOf(entry).label} ${when}` : statusOf(entry).label;
   }
 
   /** The link without its scheme, which every row would repeat. */
@@ -292,9 +340,9 @@
           <tr>
             <th class="grip-col" aria-label="Order"></th>
             <th>Link</th>
-            <th>Status</th>
-            <th class="num">Time</th>
-            <th>Details</th>
+            <th class="status-col">Status</th>
+            <th class="num">Duration</th>
+            <th class="last-col">Last ran</th>
             <th class="actions-col" aria-label="Actions"></th>
           </tr>
         </thead>
@@ -346,7 +394,8 @@
                     <span
                       class="model"
                       title="Fetched; the app imports it on its next rescan"
-                      >{entry.model.name ?? entry.model.hash.slice(0, 10)}</span
+                      >{entry.model.name ?? entry.model.hash.slice(0, 10)}
+                      <span class="dim waiting">· waiting for import</span></span
                     >
                   {/if}
                 {/if}
@@ -359,52 +408,29 @@
                   title={entry.url}>{shortUrl(entry.url)}</a
                 >
               </td>
-              <td>
+              <td class="status-cell">
                 <span
                   class="badge status"
-                  class:accent={entry.status === "succeeded"}
                   class:running={entry.status === "running"}
-                  class:error={entry.status === "failed" ||
-                    entry.status === "interrupted"}
+                  class:error={statusOf(entry).tone === "error"}
                   class:ok={entry.status === "succeeded"}
+                  title={statusOf(entry).title}
                 >
-                  {LABELS[entry.status]}
+                  {statusOf(entry).label}
                 </span>
+                {#if entry.status === "running" && run}
+                  <span class="mono progress">{progressOf(run)}</span>
+                {/if}
               </td>
               <td class="num mono dim">
                 {entry.status === "pending" ? "" : elapsed(entry)}
               </td>
-              <td class="details"
-                ><div class="clamp">
-                  {#if entry.status === "running" && run}
-                    <span class="mono">{progressOf(run)}</span>
-                    <span class="dim">on {run.host}</span>
-                  {:else if (entry.status === "failed" || entry.status === "interrupted") && run}
-                    {#if run.failure}<span class="badge error">{run.failure}</span>{/if}
-                    <span class="reason" title={run.reason ?? ""}
-                      >{run.reason ??
-                        (entry.status === "interrupted"
-                          ? "the worker stopped answering; it is picked up again next run"
-                          : "")}</span
-                    >
-                  {:else if entry.status === "pending" && run}
-                    <span class="dim"
-                      >retry · last: {LABELS[
-                        run.status === "running" ? "interrupted" : run.status
-                      ]}{run.failure ? ` (${run.failure})` : ""}</span
-                    >
-                  {:else if run}
-                    <span class="dim">{didWhat(run) || run.result?.note || ""}</span>
-                    {#if entry.model && !entry.model.imported}
-                      <span class="badge">waiting for import</span>
-                    {/if}
-                  {:else}
-                    <span class="dim"
-                      >added {relativeTime(Date.parse(entry.added_at))}</span
-                    >
-                  {/if}
-                </div></td
+              <td
+                class="mono dim last"
+                title={run ? absoluteTime(Date.parse(run.started_at)) : ""}
               >
+                {run ? relativeTime(Date.parse(run.started_at)) : "never"}
+              </td>
               <td class="actions-col">
                 <div class="actions">
                   {#if entry.runs > 0}
@@ -622,17 +648,38 @@
     overflow: hidden;
   }
 
-  th:nth-child(2) {
-    width: 34%;
+  .num {
+    text-align: right;
   }
 
-  th:nth-child(3) {
+  .status-col {
+    width: 170px;
+  }
+
+  .status-cell {
+    white-space: nowrap;
+  }
+
+  .last-col {
     width: 96px;
   }
 
   .num {
-    width: 56px;
-    text-align: right;
+    width: 72px;
+  }
+
+  .last {
+    white-space: nowrap;
+  }
+
+  .progress {
+    margin-left: 6px;
+    font-size: 11px;
+    color: var(--text-2);
+  }
+
+  .waiting {
+    font-size: 11px;
   }
 
   .grip-col {
@@ -697,25 +744,6 @@
   .badge.ok {
     background: #172416;
     color: var(--ok);
-  }
-
-  /* Two lines at most: enough to read why a run failed, and the title has the rest. */
-  .clamp {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    line-height: 1.45;
-    overflow: hidden;
-    overflow-wrap: anywhere;
-  }
-
-  .clamp > :global(* + *) {
-    margin-left: 6px;
-  }
-
-  .reason {
-    color: var(--text-2);
   }
 
   .actions {

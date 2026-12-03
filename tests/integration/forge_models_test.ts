@@ -807,6 +807,47 @@ Deno.test("forge models --queue runs real lookups, records them, and never opens
   }, { noLocalFile: true });
 });
 
+Deno.test("a queued run's log says a recorded not-found once, and Retry asks again", async () => {
+  await withCli(async (h) => {
+    const dir = join(h.paths.imports, "fetched", "failure", h.hash);
+    await Deno.mkdir(dir, { recursive: true });
+    await Deno.writeTextFile(
+      join(dir, "error.txt"),
+      "when: 2026-09-20T09:30:00Z\n" +
+        `command: forge models --sha256checksum ${h.hash}\n` +
+        "failure: not-found\n\nnothing knows the hash\n",
+    );
+    const queue = new DownloadQueue({ root: join(h.paths.imports, "queue") });
+    await queue.add([`https://civitaiarchive.com/sha256/${h.hash}`], "bottom");
+    const options = {
+      base: { ...base, config: h.config, paths: h.paths, client: h.client },
+      filter: parseQueueFilter({}),
+      say: () => {},
+    };
+    const before = h.fake.requests.length;
+    await runQueue(options);
+    assertEquals(h.fake.requests.length, before, "nothing was asked");
+    let [entry] = await queue.list();
+    assertEquals(entry!.status, "failed");
+    assertEquals(entry!.latest?.failure, "not-found");
+    const log = (await queue.log(entry!.id, entry!.latest!.id)).text;
+    assertStringIncludes(log, "an earlier run found nothing (2026-09-20");
+    assertStringIncludes(log, "nothing knows the hash");
+    assertStringIncludes(log, "Retry on the Downloads page asks again");
+    assertStringIncludes(log, "— failed (not-found) after ");
+    // A terminal's advice has no place in the page's log.
+    assertEquals(log.includes("--overwrite"), false, log);
+    assertEquals(log.includes("delete"), false, log);
+
+    // Retry: asked again, and found this time.
+    await queue.requeue(entry!.id);
+    await runQueue(options);
+    assert(h.fake.requests.length > before, "it should have asked");
+    [entry] = await queue.list();
+    assertEquals(entry!.status, "succeeded");
+  }, { noLocalFile: true });
+});
+
 /**
  * Nothing on disk (DESIGN-MODEL-IMPORT §4.1, amended). Pulling metadata,
  * samples and weights *before* a model is on this machine is the point of

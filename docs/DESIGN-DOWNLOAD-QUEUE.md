@@ -266,20 +266,27 @@ five rate-limited entries. A worker takes an entry at most once per attempt,
 so a filter that names failed entries does not retry one for ever; **Retry**
 on the page bumps the attempt, and a `--watch` worker picks it up.
 
+A run made for a retried entry, or one a filter picked because it failed,
+asks again even where the import folder records a `not-found` or a refused
+batch (`retryFailed` in `runModels`): pressing Retry is the page's way of
+saying `--overwrite` for that failure, and without it Retry would only skip
+again.
+
 ## 5. The page
 
 `/downloads`, in the rail after Models.
 
 ```
 ┌ Downloads ─────────────────────────────────────────────────────────────────┐
-│ 3 pending · 1 running · 41 done · 2 failed            [show done ▾]         │
-├──┬─────────────────────────────────┬────────────┬────────┬─────────────────┤
-│⠿ │ civitai.red/models/62437?…      │ ● running  │ 1m 12s │ weights 50%  ⤒ ✕ │
-│⠿ │ huggingface.co/…/flux1-dev…     │ ○ pending  │        │              ⤒ ✕ │
-│⠿ │ civitai.red/models/1102?…       │ ✕ failed   │ 4s     │ needs-login:     │
-│  │                                 │            │        │ gated…  Retry ⤒ ✕│
-│  │ SD 1.5 base                     │ ✓ done     │ 2m 30s │ logs (2 runs)    │
-├──┴─────────────────────────────────┴────────────┴────────┴─────────────────┤
+│ 3 pending · 1 running · 41 done · 2 failed                  [ ] show done   │
+├──┬───────────────────────────────┬─────────────────┬──────────┬──────────┬──┤
+│  │ Link                          │ Status          │ Duration │ Last ran │  │
+│⠿ │ civitai.red/models/62437?…    │ RUNNING  wts 50%│     1:12 │ 1m ago   │▤ │
+│⠿ │ huggingface.co/…/flux1-dev…   │ PENDING         │          │ never    │⤒✕│
+│⠿ │ civitai.red/models/1102?…     │ NEEDS-LOGIN     │     0:04 │ 2h ago   │▤↻⤒✕│
+│⠿ │ SD 1.5 base                   │ DONE            │     2:30 │ 1d ago   │▤↻⤒✕│
+│  │ civitai.red/models/15003?…    │                 │          │          │  │
+├──┴───────────────────────────────┴─────────────────┴──────────┴──────────┴──┤
 │ ┌───────────────────────────────────────────────────────────────────────┐  │
 │ │ paste links, one per line                                             │  │
 │ └───────────────────────────────────────────────────────────────────────┘  │
@@ -289,24 +296,42 @@ on the page bumps the attempt, and a `--watch` worker picks it up.
 
 **The table**, one row per entry, sorted by `order`:
 
-- **Status**: pending, running (with `progress`), succeeded, skipped
-  ("already had metadata, samples, models"), failed, interrupted.
-- **Time**: `finished_at − started_at` of the latest run, ticking while it
-  runs.
-- **Failure reason**: `failure` as a tag and `reason` as text, on failed rows.
-- **Model**: once a run succeeds, the row shows the model's display name. It
-  links to `/models/<sha256>` (§8.1) once the app has ingested it, and reads
-  "fetched, waiting for import" before that.
+- **Link**: the link, and above it the model's display name once a run knew
+  it. The name links to `/models/<sha256>` (§8.1) once the app has ingested
+  it, and says "waiting for import" before that.
+- **Status**: `pending`, `running` (with `progress` beside it), `done`,
+  `skipped`, `interrupted`, or — for a failed run — **the failure's kind
+  itself**: `rate-limited`, `needs-login`, `not-found`, `paid`,
+  `server-error`, `unreachable`, `download-failed`, `refused`, `error`.
+  *Amended:* there is no separate reason column. What exactly happened is in
+  the run's log; the badge's hover gives the one-line reason.
+- **Duration**: `finished_at − started_at` of the latest run, ticking while it
+  runs; an interrupted run's stops at its last heartbeat.
+- **Last ran**: when the latest run started, relative, with the exact time on
+  hover; "never" for an entry not yet run.
 - **Logs**: expands under the row, one tab per run, newest first. A running
   run's log follows as it grows.
 - **Order**: a grip to drag (the same grip-arms-the-drag pattern as the LoRA
-  rows in `LoraListParam.svelte`) and a **move to top** button. Only pending
-  and failed rows can be dragged. Running and finished rows sit in place.
-- **Retry** on failed and interrupted rows. **Remove** on any row that is not
-  running.
+  rows in `LoraListParam.svelte`) and a **move to top** button, on every row
+  that is not running.
+- **Retry** on finished, failed and interrupted rows: the entry is pending
+  again, and the next worker pass runs it with that worker's flags. Because a
+  second run fetches only what is missing (§3), retrying a done row costs
+  nothing unless something is missing; retrying a `not-found` asks the
+  sources again rather than skipping it (§4). **Remove** on any row that is
+  not running.
 - Finished rows are collapsed behind "show done" by default, so the list
   shows what is left to do. A finished row stays in the folder as history
   until you remove it.
+
+**The logs.** A queued run's log is what that run said and nothing a
+terminal would add: the command, what the lookup found, each part as it is
+fetched (samples, then weights, each with its result), and a last line saying
+how it ended — `— succeeded after 2m 34s`, `— failed (rate-limited) after
+4.0s`. A failure is said once, as the source said it. A skip says what was
+already there, or which earlier result stood in the way and that Retry asks
+again — never "pass `--overwrite`" or "delete this folder", which are a
+terminal's remedies (`queued` in `runModels`).
 
 **The input** sits at the bottom of the page: a textarea that takes links,
 one a line, and **two buttons**, **Add to bottom** (the primary one) and

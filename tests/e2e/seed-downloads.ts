@@ -69,14 +69,17 @@ export function seedDownloads(dataDir: string, now = Date.now()): void {
           total: 6_938_000_000,
         },
         log: [
-          "looking up https://civitai.red/models/133005?modelVersionId=782002",
-          "found Juggernaut XL · Ragnarok_by_RunDiffusion on civitai.red",
+          "from Civitai (civitai.red): https://civitai.red/models/133005?modelVersionId=782002",
+          "  model         Juggernaut XL",
+          "  version       Ragnarok_by_RunDiffusion",
+          "  file          juggernautXL_ragnarokBy.safetensors",
+          "  kind          checkpoints · sdxl (SDXL)",
+          "  by            RunDiffusion",
+          "fetching up to 4 samples…",
+          "  samples       4 (4 from the model page, 0 from its gallery)",
           "downloading juggernautXL_ragnarokBy.safetensors…",
-          "  512.0 MB of 6.46 GB",
-          "  1.0 GB of 6.46 GB",
-          "  1.5 GB of 6.46 GB",
-          "  2.0 GB of 6.46 GB",
-          "  2.6 GB of 6.46 GB",
+          "  1024.0 MiB of 6616.7 MiB (15%)",
+          "  2048.0 MiB of 6616.7 MiB (31%)",
         ],
       }],
     },
@@ -95,8 +98,8 @@ export function seedDownloads(dataDir: string, now = Date.now()): void {
         reason:
           "GET https://civitai.red/api/v1/model-versions/691639 answered 429: You've hit our hourly API limit (retry after 2640)",
         log: [
-          "looking up https://civitai.red/models/618692?modelVersionId=691639",
-          "failed: GET https://civitai.red/api/v1/model-versions/691639 answered 429: You've hit our hourly API limit (retry after 2640)",
+          "GET https://civitai.red/api/v1/model-versions/691639 answered 429: You've hit our hourly API limit (retry after 2640)",
+          "— failed (rate-limited) after 4.0s",
         ],
       }],
     },
@@ -110,9 +113,14 @@ export function seedDownloads(dataDir: string, now = Date.now()): void {
         reason:
           "this model needs a Civitai login to download. Put a key from civitai.com/user/account in config.yaml as import.civitai_token, or set CIVITAI_TOKEN.",
         log: [
-          "looking up …",
-          "downloading weights…",
-          "failed: this model needs a Civitai login to download.",
+          "from Civitai (civitai.red): https://civitai.red/models/1102?modelVersionId=1144",
+          "  model         Gated Model",
+          "  version       v1",
+          "fetching up to 4 samples…",
+          "  samples       4 (2 from the model page, 2 from its gallery)",
+          "downloading gated_v1.safetensors…",
+          "https://civitai.com/api/download/models/1144 needs an account (401). Put a key from civitai.com/user/account in config.yaml as import.civitai_token, or set CIVITAI_TOKEN.",
+          "— failed (needs-login) after 9.0s",
         ],
       }],
     },
@@ -124,7 +132,12 @@ export function seedDownloads(dataDir: string, now = Date.now()): void {
         took: 0,
         stale: true,
         progress: { stage: "samples", done: 2, total: 4 },
-        log: ["looking up …", "found …", "fetching samples"],
+        log: [
+          "from Civitai (civitai.red): https://civitai.red/models/46422?modelVersionId=114770",
+          "  model         Absolute Reality",
+          "  version       v1.8.1",
+          "fetching up to 4 samples…",
+        ],
       }],
     },
     {
@@ -136,7 +149,10 @@ export function seedDownloads(dataDir: string, now = Date.now()): void {
           took: 3_000,
           failure: "unreachable",
           reason: "could not reach civitai.red: connection timed out",
-          log: ["looking up …", "failed: could not reach civitai.red"],
+          log: [
+            "could not reach civitai.red: connection timed out",
+            "— failed (unreachable) after 3.0s",
+          ],
         },
         {
           status: "succeeded",
@@ -152,11 +168,19 @@ export function seedDownloads(dataDir: string, now = Date.now()): void {
             note: "fetched, waiting for the app to import it",
           },
           log: [
-            "looking up …",
-            "CyberRealistic · v9.0 (checkpoints, sd15)",
+            "from Civitai (civitai.red): https://civitai.red/models/15003?modelVersionId=501240",
+            "  model         CyberRealistic",
+            "  version       v9.0",
+            "  file          cyberrealistic_v90.safetensors",
+            "  kind          checkpoints · sd15 (SD 1.5)",
+            "  by            Cyberdelia",
+            "fetching up to 4 samples…",
             "  samples       4 (2 from the model page, 2 from its gallery)",
+            "downloading cyberrealistic_v90.safetensors…",
+            "  2034.4 MiB of 2034.4 MiB (100%) — cyberrealistic_v90.safetensors",
             "  weights       cyberrealistic_v90.safetensors (2034.4 MiB)",
-            "wrote /data/import/fetched/success/6ce01616…",
+            "wrote /data/import/fetched/success/6ce0161689b3…",
+            "— succeeded after 2m 34s",
           ],
         },
       ],
@@ -176,7 +200,10 @@ export function seedDownloads(dataDir: string, now = Date.now()): void {
           note: "already imported, with everything asked for",
         },
         log: [
-          "skipped epiCRealism · pure Evolution: an earlier run already has everything this run asks for (metadata, 4 samples, the model file), so nothing is fetched.",
+          "epiCRealism · pure Evolution: already has everything asked for — metadata, 4 samples, the model file. Nothing was fetched.",
+          "  the app has imported it",
+          "  to download it again, run the queue with --overwrite=samples,models",
+          "— skipped after 1.0s",
         ],
       }],
     },
@@ -234,7 +261,10 @@ export function seedDownloads(dataDir: string, now = Date.now()): void {
           2,
         ),
       );
-      writeFileSync(join(runDir, "log.txt"), `${run.log.join("\n")}\n`);
+      writeFileSync(
+        join(runDir, "log.txt"),
+        `$ ${command(seed.url)}\n${run.log.join("\n")}\n`,
+      );
       if (running && !run.stale) {
         writeFileSync(
           join(dir, "claim"),

@@ -181,7 +181,18 @@ export async function runQueue(
     if (handle === null) continue; // another worker has it
     summary.ran++;
     say(`queue: ${next.url}`);
-    const outcome = await runOne(handle, next.url, options, run, say);
+    // Retry pressed, or a filter that named a failure: a recorded not-found
+    // is asked again rather than skipped.
+    const retryFailed = next.attempt > 0 || next.status === "failed" ||
+      next.status === "interrupted";
+    const outcome = await runOne(
+      handle,
+      next.url,
+      options,
+      run,
+      say,
+      retryFailed,
+    );
     summary[outcome]++;
   }
   say(
@@ -198,12 +209,21 @@ async function runOne(
   options: QueueRunOptions,
   run: (options: RunModelsOptions) => Promise<ModelsCommandResult>,
   say: (line: string) => void,
+  retryFailed: boolean,
 ): Promise<"succeeded" | "skipped" | "failed"> {
   const write = (line: string) => {
     say(line);
     handle.log(line).catch(() => {});
   };
   await handle.log(`$ ${handle.run.command}`);
+  const started = Date.now();
+  /** The log's last line: how the run ended, and how long it took. */
+  const ended = (status: string, failure?: string | null) =>
+    write(
+      `— ${status}${failure ? ` (${failure})` : ""} after ${
+        seconds(Date.now() - started)
+      }`,
+    );
   const stop = new Promise<"stopped">((resolve) => {
     if (options.signal?.aborted) resolve("stopped");
     options.signal?.addEventListener("abort", () => resolve("stopped"), {
@@ -217,11 +237,13 @@ async function runOne(
         url,
         log: write,
         progress: (progress) => handle.progress(progress),
+        retryFailed,
+        queued: true,
       }),
       stop,
     ]);
     if (result === "stopped") {
-      write("stopped before it finished");
+      ended("stopped", "interrupted");
       await handle.finish({
         status: "failed",
         failure: "interrupted",
@@ -230,11 +252,13 @@ async function runOne(
       return "failed";
     }
     const end = outcomeOf(result);
+    ended(end.status, end.failure);
     await handle.finish(end);
     return end.status;
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : String(cause);
-    write(`failed: ${message}`);
+    write(message);
+    ended("failed", kindOf(cause));
     await handle.finish({
       status: "failed",
       failure: kindOf(cause),
@@ -333,4 +357,10 @@ function hostname(): string {
     return Deno.env.get("HOSTNAME") ?? Deno.env.get("COMPUTERNAME") ??
       "unknown";
   }
+}
+
+function seconds(ms: number): string {
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+  const total = Math.round(ms / 1000);
+  return `${Math.floor(total / 60)}m ${String(total % 60).padStart(2, "0")}s`;
 }

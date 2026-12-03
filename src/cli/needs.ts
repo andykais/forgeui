@@ -127,10 +127,12 @@ export async function decide(
   hash: string,
   asked: Asked,
   overwrite: Overwrite | null,
+  /** Ask again despite a recorded not-found or refusal (the queue's Retry). */
+  retryFailed = false,
 ): Promise<Decision> {
   const records = await recordsFor(paths, hash);
   const on = await onRecord(paths, hash);
-  for (const record of records) {
+  for (const record of retryFailed ? [] : records) {
     if (
       record.state === "fetch-failed" &&
       (record.failure === null || record.failure === "not-found") &&

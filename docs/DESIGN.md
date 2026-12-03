@@ -1882,10 +1882,11 @@ table toggle** — small tiles, large tiles, table — stored per screen.
 
 **Downloads** (DESIGN-DOWNLOAD-QUEUE §5)
 - The queue `forge models --queue` works through, in the rail after Models.
-  One row per link: a drag grip and a move-to-top button, its status, the
-  latest run's time, why it failed (the failure kind and its reason), the
-  model it fetched (a link once the library has it), and its logs, one tab
-  per run.
+  One row per link: a drag grip and a move-to-top button, the link and the
+  model it fetched (a link once the library has it), its status — a failed
+  run shows its failure's kind (`rate-limited`, `needs-login`, …) as the
+  status — the latest run's duration, when it last ran, and its logs, one
+  tab per run. Retry makes it pending for the next worker pass.
 - Links go in a box at the bottom, one a line, with two buttons: **Add to
   bottom** and **Add to top**. No keyboard binding. A link already queued is
   named rather than added twice.

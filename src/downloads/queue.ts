@@ -536,6 +536,7 @@ export class RunHandle {
   #write: (path: string, value: unknown) => Promise<void>;
   #release: () => Promise<void>;
   #log: Deno.FsFile | null = null;
+  #logChain: Promise<void> = Promise.resolve();
   #encoder = new TextEncoder();
   #lastFlush = 0;
   #pending: Promise<void> = Promise.resolve();
@@ -567,13 +568,19 @@ export class RunHandle {
     this.#beat = beat;
   }
 
-  /** Appends a line to `log.txt`, as it is said. */
-  async log(line: string): Promise<void> {
-    this.#log ??= await Deno.open(join(this.dir, "log.txt"), {
-      append: true,
-      create: true,
+  /**
+   * Appends a line to `log.txt`, as it is said. Writes are chained, so lines
+   * said without waiting land in the order they were said.
+   */
+  log(line: string): Promise<void> {
+    this.#logChain = this.#logChain.then(async () => {
+      this.#log ??= await Deno.open(join(this.dir, "log.txt"), {
+        append: true,
+        create: true,
+      });
+      await this.#log.write(this.#encoder.encode(`${line}\n`));
     });
-    await this.#log.write(this.#encoder.encode(`${line}\n`));
+    return this.#logChain;
   }
 
   /** The latest progress; written at most every 2 s. */
@@ -599,6 +606,7 @@ export class RunHandle {
     if (this.#beat !== null) clearInterval(this.#beat);
     this.#beat = null;
     await this.#pending;
+    await this.#logChain.catch(() => {});
     this.run.status = end.status;
     this.run.result = end.result ?? null;
     this.run.failure = end.failure ?? null;

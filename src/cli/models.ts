@@ -167,6 +167,17 @@ export interface RunModelsOptions extends ModelsCommandOptions {
    * sample lands. `forge models --queue` keeps the latest in `run.json`.
    */
   progress?: (progress: RunProgress) => void;
+  /**
+   * Ask again about a model an earlier run recorded as not found, or the app
+   * refused, without `--overwrite`: the queue passes it when Retry was
+   * pressed or a filter named the failure (DESIGN-DOWNLOAD-QUEUE §4).
+   */
+  retryFailed?: boolean;
+  /**
+   * The run is one of `forge models --queue`'s: a skip says what to do on
+   * the Downloads page instead of which command to type or folder to delete.
+   */
+  queued?: boolean;
 }
 
 export interface RunProgress {
@@ -245,8 +256,16 @@ export async function runModels(
       ? null
       : await findExisting(options.paths, wanted);
     if (have !== null) {
-      decision = await decide(options.paths, have.hash, asked, overwrite);
-      if (!decision.go) return alreadyDone(decision, asked, say, overwrite);
+      decision = await decide(
+        options.paths,
+        have.hash,
+        asked,
+        overwrite,
+        options.retryFailed === true,
+      );
+      if (!decision.go) {
+        return alreadyDone(decision, asked, say, overwrite, options.queued);
+      }
     }
   }
 
@@ -277,8 +296,16 @@ export async function runModels(
   // fetched on another machine sharing it, say. The lookup could not be
   // saved, but the samples, the weights and the batch can.
   if (decision === null || !decision.go) {
-    decision = await decide(options.paths, sha256, asked, overwrite);
-    if (!decision.go) return alreadyDone(decision, asked, say, overwrite);
+    decision = await decide(
+      options.paths,
+      sha256,
+      asked,
+      overwrite,
+      options.retryFailed === true,
+    );
+    if (!decision.go) {
+      return alreadyDone(decision, asked, say, overwrite, options.queued);
+    }
   }
   const { plan, on: earlier } = decision;
   const newMetadata = plan.metadata !== "keep";
@@ -333,8 +360,11 @@ export async function runModels(
     files: 0,
   };
 
+  // What was found, before anything is downloaded, so a log reads in the
+  // order things happened.
+  for (const line of summarize(found)) say(line);
+
   if (options.dryRun) {
-    for (const line of summarize(found)) say(line);
     if (getSamples) {
       say(
         plan.samples === "fetch" && earlier.samples.urls.size > 0
@@ -369,6 +399,11 @@ export async function runModels(
       }
     }
     if (getSamples) {
+      say(
+        earlier.samples.urls.size > 0 && plan.samples === "fetch"
+          ? `fetching up to ${plan.newSamples} more samples (${earlier.samples.urls.size} already here)…`
+          : `fetching up to ${plan.newSamples} samples…`,
+      );
       const { samples, skipped, showcase } = await fetchSamples({
         client,
         found,
@@ -383,6 +418,25 @@ export async function runModels(
       result.samples = samples.length;
       result.skipped = skipped;
       result.showcase = showcase;
+      say(
+        `  samples       ${result.samples}${
+          plan.samples === "fetch" && earlier.samples.urls.size > 0
+            ? ` more, beside the ${earlier.samples.urls.size} already here`
+            : ""
+        }${
+          result.samples > 0
+            ? ` (${result.showcase ?? 0} from the model page, ${
+              result.samples - (result.showcase ?? 0)
+            } from its gallery)`
+            : result.skipped === 0
+            ? " (the source has none to give)"
+            : ""
+        }${
+          result.skipped > 0
+            ? ` (${result.skipped} could not be downloaded)`
+            : ""
+        }`,
+      );
       // Replacing what the app imported from the same links is the scope's
       // to say, not the fetch's (§7.2).
       if (
@@ -405,8 +459,10 @@ export async function runModels(
       await Deno.remove(staging, { recursive: true }).catch(() => {});
       const count = earlier.samples.urls.size;
       say(
-        `nothing new for ${label(existingLabel(batch)) || sha256}: the ` +
-          `source has no samples beyond the ${count} already here`,
+        `nothing new for ${label(existingLabel(batch)) || sha256}: ` +
+          (count === 0
+            ? "the source has no samples to fetch"
+            : `the source has no samples beyond the ${count} already here`),
       );
       return {
         dir,
@@ -476,30 +532,12 @@ export async function runModels(
   result.fetched = fetching(plan).filter((part) =>
     part !== "samples" || result.samples > 0
   );
-  for (const line of summarize(found)) say(line);
   if (kept.length > 0) {
     say(
       `  kept          ${kept.join(", ")} from ${
         earlier.waiting !== null
           ? "the batch already waiting"
           : "what the app imported"
-      }`,
-    );
-  }
-  if (getSamples) {
-    say(
-      `  samples       ${result.samples}${
-        plan.samples === "fetch" && earlier.samples.urls.size > 0
-          ? ` more, beside the ${earlier.samples.urls.size} already here`
-          : ""
-      }${
-        result.samples > 0
-          ? ` (${result.showcase ?? 0} from the model page, ${
-            result.samples - (result.showcase ?? 0)
-          } from its gallery)`
-          : ""
-      }${
-        result.skipped > 0 ? ` (${result.skipped} could not be downloaded)` : ""
       }`,
     );
   }
@@ -565,6 +603,7 @@ function alreadyDone(
   asked: { samples: number; model: boolean; command: string },
   say: (line: string) => void,
   overwrite: Overwrite | null,
+  queued = false,
 ): ModelsCommandResult {
   const have = decision.record;
   const what = label(have) || have.hash;
@@ -572,6 +611,7 @@ function alreadyDone(
     ? ` on ${have.when.replace("T", " ").replace(/Z$/, " UTC")}`
     : "";
   const place = placeOf(have.state);
+  if (queued) return queuedSkip(decision, asked, say);
   if (decision.why === "complete") {
     say(
       `skipped ${what}: an earlier run${on} already has everything this ` +
@@ -627,6 +667,55 @@ function alreadyDone(
     say(`to fetch it again: ${asked.command} ${refetchFlag(asked)}`);
   }
   say(`  (or delete ${have.dir})`);
+  return {
+    dir: have.dir,
+    batch: null,
+    samples: 0,
+    skipped: 0,
+    files: 0,
+    existing: have,
+    kept: decision.why === "complete" ? hereParts(decision.on) : [],
+    fetched: [],
+  };
+}
+
+/**
+ * A skip as a queued run's log says it: what stood in the way, once, and
+ * what to do on the Downloads page — not the command to type or the folder
+ * to delete, which belong to a terminal (DESIGN-DOWNLOAD-QUEUE §4).
+ */
+function queuedSkip(
+  decision: Extract<Decision, { go: false }>,
+  asked: { samples: number; model: boolean },
+  say: (line: string) => void,
+): ModelsCommandResult {
+  const have = decision.record;
+  const what = label(have) || have.hash;
+  const when = have.when
+    ? ` (${have.when.replace("T", " ").replace(/Z$/, " UTC")})`
+    : "";
+  if (decision.why === "complete") {
+    say(
+      `${what}: already has everything asked for — ` +
+        `${describeHere(decision.on)}. Nothing was fetched.`,
+    );
+    say(
+      have.state === "imported"
+        ? "  the app has imported it"
+        : "  fetched, waiting for the app to import it",
+    );
+    say(
+      `  to download it again, run the queue with ${refetchFlag(asked)}`,
+    );
+  } else if (have.state === "import-failed") {
+    say(`${what}: the app refused an earlier batch for it${when}.`);
+    if (have.reason) say(`  ${have.reason}`);
+    say("  Nothing was asked. Retry on the Downloads page fetches it again.");
+  } else {
+    say(`${what}: an earlier run found nothing${when}.`);
+    if (have.reason) say(`  ${have.reason}`);
+    say("  Nothing was asked. Retry on the Downloads page asks again.");
+  }
   return {
     dir: have.dir,
     batch: null,
