@@ -48,3 +48,20 @@ export function rescanSummary(result: RescanResult): string {
   const extra = samples > 0 ? `, ${samples} ${samples === 1 ? "sample" : "samples"}` : "";
   return `${hashing} · importing ${batches} metadata${extra}`;
 }
+
+/** What a model class is called on its Models tab; anything else as it is named. */
+const CLASS_LABELS: Record<string, string> = {
+  diffusion: "Diffusion models",
+  lora: "LoRAs",
+  clip: "Text encoders",
+  vae: "VAEs",
+  controlnet: "ControlNet",
+  upscale: "Upscalers",
+  embedding: "Embeddings",
+  interpolation: "Frame interpolation",
+  other: "Other",
+};
+
+export function classLabel(name: string): string {
+  return CLASS_LABELS[name] ?? name;
+}

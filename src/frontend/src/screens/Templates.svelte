@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FamilyBadge from "../components/FamilyBadge.svelte";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { app } from "../stores/app.svelte.ts";
   import { navigate, opensElsewhere } from "../router.svelte.ts";
@@ -85,9 +86,7 @@
               <td>
                 <span class="workflow">{template.workflow_name ?? template.workflow}</span
                 >
-                {#if template.family}
-                  <span class="badge accent">{template.family}</span>
-                {/if}
+                <FamilyBadge family={template.family} />
               </td>
               <td class="mono values" title={describeValues(template.values, app.loras)}>
                 {describeValues(template.values, app.loras)}

@@ -18,6 +18,7 @@
   } from "../router.svelte.ts";
   import { bytes, relativeTime } from "../lib/format.ts";
   import { matcher } from "../lib/search.ts";
+  import { classLabel } from "../lib/models.ts";
   import { rescanSummary } from "../lib/models.ts";
   import { toasts } from "../stores/toasts.svelte.ts";
   import type { ModelEntry } from "../types.ts";
@@ -36,8 +37,8 @@
    * The tabs are classes, not folders: `checkpoints`, `Stable-Diffusion`,
    * `diffusion_models` and `unet` all hold things that can drive a generation
    * (§8.2), and looking through four tabs for one of them is four times the
-   * work. Which folder a file sits in is a filter under the tab, for when it
-   * is the question.
+   * work. Which folder a file sits in is not a filter: the search matches
+   * the path under its folder, and the file system is there for the rest.
    */
   let models = $state<ModelEntry[]>([]);
   /** Every model of every kind, for the counts on the tabs and the chips. */
@@ -60,7 +61,6 @@
   const query = $derived(router.current.query);
   const modelClass = $derived(query.get("class") ?? "diffusion");
   /** The folder within the class, or "" for all of them. */
-  const kind = $derived(query.get("kind") ?? "");
   const family = $derived(query.get("family") ?? "");
   const q = $derived(query.get("q") ?? "");
   /** Comma separated, all required; a URL param like every other filter. */
@@ -86,7 +86,7 @@
     return wanted === "oldest" || wanted === "name" ? wanted : "added";
   });
   const filterKey = $derived(
-    `${modelClass}\u0000${kind}\u0000${family}\u0000${q}\u0000${tags}` +
+    `${modelClass}\u0000${family}\u0000${q}\u0000${tags}` +
       `\u0000${hidden}\u0000${sort}`,
   );
   let sortOpen = $state(false);
@@ -96,23 +96,6 @@
     ["name", "Name"],
   ] as const;
   const sortLabel = $derived(SORTS.find(([value]) => value === sort)?.[1] ?? "Newest");
-
-  /** What a class is called on a tab; anything else is shown as it is named. */
-  const CLASS_LABELS: Record<string, string> = {
-    diffusion: "Diffusion models",
-    lora: "LoRAs",
-    clip: "Text encoders",
-    vae: "VAEs",
-    controlnet: "ControlNet",
-    upscale: "Upscalers",
-    embedding: "Embeddings",
-    interpolation: "Frame interpolation",
-    other: "Other",
-  };
-
-  function classLabel(name: string): string {
-    return CLASS_LABELS[name] ?? name;
-  }
 
   /**
    * A tab per class the config declares a folder for, in `config.yaml` order.
@@ -129,13 +112,6 @@
     }
     return names;
   });
-
-  /** The folders that make up the current tab, when there is a choice. */
-  const classKinds = $derived(
-    Object.entries(classes)
-      .filter(([, name]) => name === modelClass)
-      .map(([folder]) => folder),
-  );
 
   $effect(() => {
     filterKey;
@@ -179,9 +155,7 @@
     loading = true;
     try {
       const body = await api.models({
-        // A chosen folder narrows the class it belongs to.
-        kind: kind || undefined,
-        class: kind ? undefined : modelClass,
+        class: modelClass,
         family: family || undefined,
         q: q || undefined,
         tags: tags || undefined,
@@ -329,7 +303,10 @@
       .map((tag) => tag.trim().toLowerCase())
       .filter((tag) => tag.length > 0);
     return all.filter((model) => {
-      if (q && !matches(model.name, model.display_name, ...model.tags)) {
+      // A hash finds its model too, with or without `sha256:` in front: it
+      // is what the model page shows and what an output's sidecar records.
+      const hash = model.hash ? `sha256:${model.hash}` : null;
+      if (q && !matches(model.name, model.display_name, hash, ...model.tags)) {
         return false;
       }
       if (wanted.length === 0) return true;
@@ -349,13 +326,6 @@
     const gone = new Set(hidden ? [] : app.hiddenFamilies);
     return [...offered].filter((name) => name !== "unset" && !gone.has(name));
   });
-  const perKind = $derived.by(() => {
-    const counts = new Map<string, number>();
-    for (const model of searched) {
-      counts.set(model.kind, (counts.get(model.kind) ?? 0) + 1);
-    }
-    return counts;
-  });
   const perClass = $derived.by(() => {
     const counts = new Map<string, number>();
     for (const model of searched) {
@@ -367,7 +337,7 @@
   const perFamily = $derived.by(() => {
     const counts = new Map<string, number>();
     for (const model of searched) {
-      if (kind ? model.kind !== kind : model.class !== modelClass) continue;
+      if (model.class !== modelClass) continue;
       counts.set(model.family, (counts.get(model.family) ?? 0) + 1);
     }
     return counts;
@@ -378,23 +348,10 @@
 
 <section class="models">
   <header class="filters">
-    <div class="row tabs">
-      {#each classTabs as tab (tab)}
-        <button
-          class:active={modelClass === tab}
-          onclick={() =>
-            setQuery({ class: tab === "diffusion" ? null : tab, kind: null })}
-        >
-          {classLabel(tab)}
-          <span class="mono dim">{perClass.get(tab) ?? 0}</span>
-        </button>
-      {/each}
-    </div>
-
     <label class="search">
       <Search size={13} />
       <input
-        placeholder="Search models…"
+        placeholder="Search by name, file or sha256…"
         value={searchDraft}
         oninput={(event) =>
           (searchDraft = (event.currentTarget as HTMLInputElement).value)}
@@ -486,27 +443,20 @@
     </button>
   </header>
 
-  <!-- Which folder, then which family: narrower with each row down. -->
-  {#if classKinds.length > 1}
-    <div class="band">
-      <div class="row folders">
-        <button class:active={kind === ""} onclick={() => setQuery({ kind: null })}>
-          All
+  <!-- Which class, then which family: narrower with each row down. -->
+  <div class="band">
+    <div class="row tabs">
+      {#each classTabs as tab (tab)}
+        <button
+          class:active={modelClass === tab}
+          onclick={() => setQuery({ class: tab === "diffusion" ? null : tab })}
+        >
+          {classLabel(tab)}
+          <span class="mono dim">{perClass.get(tab) ?? 0}</span>
         </button>
-        {#each classKinds as folder (folder)}
-          <button
-            class:active={kind === folder}
-            onclick={() => setQuery({ kind: kind === folder ? null : folder })}
-          >
-            {folder}
-            {#if (perKind.get(folder) ?? 0) > 0}
-              <span class="mono dim count-chip">{perKind.get(folder)}</span>
-            {/if}
-          </button>
-        {/each}
-      </div>
+      {/each}
     </div>
-  {/if}
+  </div>
 
   <div class="band">
     <div class="row families">
@@ -518,7 +468,7 @@
           class:active={family === name}
           onclick={() => setQuery({ family: family === name ? null : name })}
         >
-          {name}
+          <span class="family-name">{name}</span>
           {#if (perFamily.get(name) ?? 0) > 0}
             <span class="mono dim count-chip">{perFamily.get(name)}</span>
           {/if}
@@ -556,7 +506,7 @@
   {#if models.length === 0 && !loading}
     <div class="empty">
       <Brain size={22} />
-      <p>No {kind || classLabel(modelClass).toLowerCase()} here.</p>
+      <p>No {classLabel(modelClass).toLowerCase()} here.</p>
       <p class="dim">
         Model folders are set in <span class="mono">config.yaml</span> and read at launch (§3.1).
       </p>
@@ -699,20 +649,50 @@
 
   .row {
     display: flex;
-    gap: 2px;
+    flex-wrap: wrap;
+    gap: 3px;
     background: var(--control);
     border-radius: var(--radius-input);
     padding: 2px;
   }
 
   .row button {
+    position: relative;
     background: transparent;
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: 12px;
-    padding: 3px 9px;
+    padding: 4px 10px;
     border-radius: var(--radius-control);
     display: flex;
     align-items: center;
+  }
+
+  /* A hairline between options, so a row of them reads as separate choices
+     rather than one run of words. Gone either side of the active one, whose
+     own background already marks its edges. */
+  .row button + button::before {
+    content: "";
+    position: absolute;
+    left: -2px;
+    top: 5px;
+    bottom: 5px;
+    width: 1px;
+    background: var(--mark);
+    opacity: 0.55;
+  }
+
+  .row button.active::before,
+  .row button.active + button::before {
+    display: none;
+  }
+
+  .row button:hover:not(.active) {
+    color: var(--text);
+  }
+
+  /* Counts beside an option: quieter than its name, but legible. */
+  .row button :global(.dim) {
+    color: var(--text-3);
   }
 
   .row button.active {
@@ -732,12 +712,6 @@
     gap: 8px;
     padding: 0 12px 8px;
     flex-wrap: wrap;
-  }
-
-  /* Folder keys are `config.yaml` keys, so they are shown as they are typed. */
-  .folders button {
-    font-family: var(--mono);
-    font-size: 11px;
   }
 
   .count-chip {
@@ -765,7 +739,7 @@
     color: var(--text);
     font-size: 12px;
     padding: 5px 0;
-    width: 180px;
+    width: 240px;
   }
 
   .spacer {

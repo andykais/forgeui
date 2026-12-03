@@ -26,7 +26,7 @@ import { mediaUrl } from "../outputs/store.ts";
 import type { SampleStore, SampleView } from "../samples/store.ts";
 import type { WsHub } from "../http/ws.ts";
 import type { TelemetryStore } from "../telemetry/store.ts";
-import { classOf } from "../config/defaults.ts";
+import { classOf, KIND_FAMILIES } from "../config/defaults.ts";
 import type { ModelClass, ModelThumbnail } from "../config/types.ts";
 import { FAMILIES } from "../workflows/types.ts";
 import { backfillOutputModels, SidecarModelIndex } from "./backfill.ts";
@@ -725,6 +725,28 @@ export class ModelLibrary {
     return [...counts].map(([family, models]) => ({ family, models }));
   }
 
+  /**
+   * Per family, how many models a workflow of it could run with (§12): its
+   * checkpoints — the diffusion class, and `other` for a family like Breeze
+   * whose weights are not diffusion-class files — and its LoRAs. Hidden
+   * models are left out, as from every picker.
+   */
+  familyModelCounts(): Map<string, { checkpoints: number; loras: number }> {
+    const counts = new Map<string, { checkpoints: number; loras: number }>();
+    for (const view of this.list()) {
+      if (view.family === "unset") continue;
+      const isLora = view.class === "lora";
+      if (!isLora && view.class !== "diffusion" && view.class !== "other") {
+        continue;
+      }
+      const entry = counts.get(view.family) ?? { checkpoints: 0, loras: 0 };
+      if (isLora) entry.loras++;
+      else entry.checkpoints++;
+      counts.set(view.family, entry);
+    }
+    return counts;
+  }
+
   // ------------------------------------------------------------- resolution
 
   /**
@@ -814,10 +836,12 @@ export class ModelLibrary {
     const filename = scanned?.filename ?? basename(path);
     const name = scanned?.name ?? filename;
     const failure = this.hasher.failures.get(path);
-    // What the user filed it as wins; the header is the fallback, so a fresh
-    // library sorts sensibly without anyone tagging anything (§6).
-    const family = row?.family ?? this.#probes.get(path)?.arch ?? "unset";
     const kind = scanned?.kind ?? row!.kind;
+    // What the user filed it as wins; the header is the fallback, then the
+    // folder where it holds one family, so a fresh library sorts sensibly
+    // without anyone tagging anything (§6, §8.1).
+    const family = row?.family ?? this.#probes.get(path)?.arch ??
+      KIND_FAMILIES[kind] ?? "unset";
     return {
       id: row ? row.hash : pathId(path),
       hash: row?.hash ?? null,
@@ -1073,10 +1097,16 @@ function matchesTags(view: ModelView, tags?: string[]): boolean {
   });
 }
 
-/** §12's `q`: substring, case-insensitive, over display name, file and tags. */
+/**
+ * §12's `q`: substring, case-insensitive, over display name, file, summary,
+ * tags and the sha256 — with or without `sha256:` in front, since that is
+ * how the model page and a sidecar write it.
+ */
 function matchesQuery(view: ModelView, q?: string): boolean {
   const needle = (q ?? "").trim().toLowerCase();
   if (needle.length === 0) return true;
+  const hash = needle.startsWith("sha256:") ? needle.slice(7) : needle;
+  if (view.hash && hash.length > 0 && view.hash.includes(hash)) return true;
   return view.display_name.toLowerCase().includes(needle) ||
     view.name.toLowerCase().includes(needle) ||
     view.filename.toLowerCase().includes(needle) ||

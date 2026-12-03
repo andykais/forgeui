@@ -68,6 +68,16 @@ const KIND_CLASSES: Record<string, ModelClass> = {
   breezetts2: "other",
 };
 
+/**
+ * Folders that hold one family only, so a file in one is filed as it without
+ * reading its header (§8.1). The header probe reads only the classes a picker
+ * narrows by family; Breeze's builds are `other`, and still belong with the
+ * speech workflows.
+ */
+export const KIND_FAMILIES: Readonly<Record<string, string>> = {
+  breezetts2: "breeze-tts",
+};
+
 /** Kinds whose folders are pooled so any of them loads through any loader. */
 export const DIFFUSION_KINDS: readonly string[] = Object.entries(KIND_CLASSES)
   .filter(([, modelClass]) => modelClass === "diffusion")
@@ -130,6 +140,8 @@ export function defaultConfig(): Config {
       brush_larger: ["]"],
       undo: ["z"],
       redo: ["y", "Z"],
+      // A chord, so it works with the caret in the prompt (§11.4).
+      open_workflows: ["Alt+w"],
     },
     ui: {
       rail_expanded: false,

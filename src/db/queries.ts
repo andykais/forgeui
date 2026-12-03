@@ -1527,6 +1527,8 @@ export interface WorkflowUsage {
   last_job_at: number | null;
   /** Most recent surviving output, for the workflow card's thumbnail. */
   last_output_id: string | null;
+  /** Its outputs not deleted, for the workflow picker (§12). */
+  output_count: number;
 }
 
 /**
@@ -1559,7 +1561,11 @@ export function workflowUsage(db: Database): Map<string, WorkflowUsage> {
   const upsert = (id: string): WorkflowUsage => {
     const existing = usage.get(id);
     if (existing) return existing;
-    const created = { last_job_at: null, last_output_id: null };
+    const created: WorkflowUsage = {
+      last_job_at: null,
+      last_output_id: null,
+      output_count: 0,
+    };
     usage.set(id, created);
     return created;
   };
@@ -1572,13 +1578,19 @@ export function workflowUsage(db: Database): Map<string, WorkflowUsage> {
   ).values<[string, number]>();
   for (const [id, lastJobAt] of jobs) upsert(id).last_job_at = lastJobAt;
 
+  // SQLite takes the bare `id` from the row that holds the MAX, so one pass
+  // gives the newest output and the count together.
   const outputs = db.prepare(
-    `SELECT workflow_id, id, MAX(created_at)
+    `SELECT workflow_id, id, MAX(created_at), COUNT(*)
        FROM outputs
       WHERE workflow_id IS NOT NULL AND deleted_at IS NULL
       GROUP BY workflow_id`,
-  ).values<[string, string, number]>();
-  for (const [id, outputId] of outputs) upsert(id).last_output_id = outputId;
+  ).values<[string, string, number, number]>();
+  for (const [id, outputId, , count] of outputs) {
+    const row = upsert(id);
+    row.last_output_id = outputId;
+    row.output_count = count;
+  }
 
   return usage;
 }

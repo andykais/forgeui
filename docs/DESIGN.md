@@ -1157,8 +1157,11 @@ same keyset cursor the gallery uses.
   exist with no workflow behind it: filing the models is worth doing before
   there is anything to run them in. A model's family
   is inferred from Civitai `baseModel` when available (mapped onto the
-  list), else read from the file itself (§6), else set by the user from the
-  same list, else `unset`. A model can also be **hidden**: kept out of the
+  list), else read from the file itself (§6), else taken from the folder it
+  is in where that folder holds one family only (`breezetts2/` is
+  `breeze-tts`: its weights drive no picker, so nothing reads their headers,
+  but the speech workflows and their builds still belong together), else set
+  by the user from the same list, else `unset`. A model can also be **hidden**: kept out of the
   Generate pickers while still listed on Models behind its own filter, for
   the files you cannot identify and might want to delete later.
   `ui.hidden_families` hides a whole architecture the same way — gone from
@@ -1596,7 +1599,15 @@ table toggle** — small tiles, large tiles, table — stored per screen.
   templates (§4.8) are listed under it, inside its family group, as
   smaller indented rows, each with the last picture it made as its
   thumbnail (its workflow's until it has made one); choosing one applies it, and the card names the
-  template beside the workflow.
+  template beside the workflow. *Amended again:* the picker is a **dialog** over the whole screen, not a
+  popover off the card. With thirty-odd workflows and their templates a
+  326px list was a long scroll, so it opens on a search box (regex ok,
+  matching name, family, kind, param keys and template names; a template
+  that matches shows under its workflow) and gives each row room for what
+  tells two workflows apart: its last picture, the outputs it has made, and
+  the checkpoints and LoRAs of its family on disk (`output_count` and
+  `models` on `GET /api/workflows`, §12), beside the family and kind badges
+  and when it last ran. Arrow keys and Enter choose, Escape closes.
 - Param panel rendered from the manifest: required params first, then
   optional, then each **section** the manifest lists (§4.2), then a
   collapsed **Advanced** section. A section's head is its label, the keys
@@ -1755,13 +1766,14 @@ table toggle** — small tiles, large tiles, table — stored per screen.
   VAEs / other classes — not one per folder. The four folders that hold a
   model you can generate with (`checkpoints`, `Stable-Diffusion`,
   `diffusion_models`, `unet`, §8.2) are one tab, because looking through four
-  of them for one model is four times the work. Under the tabs, when a class
-  pools more than one folder, a row of folder chips (`All` + each folder key)
-  narrows to one of them; the family chips sit below that, so each row down
-  narrows further. Both views take the keyboard (§11.4): the tiles walk left
+  of them for one model is four times the work. *Amended:* there is no row
+  of folder chips under the tabs any more — nobody needed to narrow to one
+  folder, and the search already matches a model's path under its folder and
+  its filename. The family chips sit under the tabs. The toolbar (search,
+  tags, Show hidden, sort, view, Rescan) is one row above both. Both views take the keyboard (§11.4): the tiles walk left
   and right, because an `auto-fill` grid has no column count to step by
   without measuring it, and the table walks up and down, one model to a
-  line. Enter opens the highlight, Esc drops it. Both are URL params (`?class=`, `?kind=`). Tiles or table
+  line. Enter opens the highlight, Esc drops it. Both are URL params (`?class=`, `?family=`); `GET /api/models` still takes `kind`. Tiles or table
   of cards with
   thumbnail (chosen sample → most recent output → empty plate), display name,
   family badge (or an inline SET FAMILY control when unset), count of outputs
@@ -2002,7 +2014,8 @@ table toggle** — small tiles, large tiles, table — stored per screen.
   "added". Rows show output count and last-used time; sorted by recent use,
   then count.
 - One popover component (326px) serves the LoRA picker, the models filter,
-  the use-in-workflow menu and the promote-to-sample target picker.
+  the use-in-workflow menu and the promote-to-sample target picker. The
+  workflow picker outgrew it and is a dialog (§11.2).
 
 - **Layout (§11.2).** Generate has three panes — the inputs, the media, the
   metadata — and the arrangement is the user's to pick, from a control whose
@@ -2152,6 +2165,7 @@ table toggle** — small tiles, large tiles, table — stored per screen.
     brush_larger:  ["]"]
     undo:         [z]
     redo:         [y, Z]
+    open_workflows: [Alt+w]
   ```
 
   The last four are the mask editor's (§10), and are live only while it is
@@ -2160,9 +2174,19 @@ table toggle** — small tiles, large tiles, table — stored per screen.
   is never a chord (below) — the same rule that keeps `Ctrl+A` from moving
   the selection.
 
-  A chord is never one of these: a binding is a bare key, and several are
-  plain letters, so an event carrying ctrl, meta or alt matches nothing —
-  otherwise `Ctrl+A` would move the selection on its way to selecting all.
+  A bare binding never matches a chord: several are plain letters, so an
+  event carrying ctrl, meta or alt matches none of them — otherwise `Ctrl+A`
+  would move the selection on its way to selecting all.
+
+  *Amended:* **`open_workflows` opens the workflow picker (§11.2) on
+  Generate, and is a chord: `Alt+w`.** The rule above against screen and
+  view shortcuts gave way to the picker being the first thing every run
+  goes through. A binding may be written `Alt+<key>` (or `Ctrl+`, `Meta+`,
+  `Shift+`, combined), and matches only with exactly those modifiers held;
+  the letter is matched by its physical key as well (`KeyW`), because on a
+  Mac Option+W types `∑`. A chord types nothing, so unlike the bare keys it
+  answers inside a text field too — the prompt is where the hand is when
+  the next workflow is wanted. Pressed with the picker open, it closes it.
 
   **Every screen that shows the viewer owes it these keys.** The model page
   showed the viewer and bound none of them, so its Back button said `esc`
@@ -2190,7 +2214,11 @@ table toggle** — small tiles, large tiles, table — stored per screen.
   left exactly as it is. `SUPERSEDED_KEYS` in `src/config/config.ts` is that
   history — append to it when a default changes again.
 
-  Values are `KeyboardEvent.key` names; a list allows alternates. Adding a
+  Values are `KeyboardEvent.key` names; a list allows alternates. A key whose
+  `key` is not its name may be written by name — `Space` (the space bar's
+  `key` is `" "`), `Esc`, `Plus` — or by its physical `KeyboardEvent.code`
+  (`Space`, `KeyW`). *Amended:* `Ctrl+Shift+Space` matched nothing, because
+  the comparison was against `" "`. Adding a
   new shortcut later means adding a key here, not a hardcoded handler.
 
 ### 11.5 Visual system
@@ -2219,7 +2247,7 @@ table toggle** — small tiles, large tiles, table — stored per screen.
 ## 12. HTTP API (app ↔ frontend)
 
 ```
-GET  /api/workflows                     list (latest versions): id, name, family, kind, category, params summary, source, last_job_at, last_output_id, image_param (the first `image` param's key, or null: what Reuse image lists, §10)
+GET  /api/workflows                     list (latest versions): id, name, family, kind, category, params summary, source, last_job_at, last_output_id, output_count (its outputs not deleted), models ({checkpoints, loras}: models of its family by class, `checkpoints` being the diffusion and other classes, `loras` null for a workflow with no `lora_list`; null without a family — what the workflow picker shows, §11.2), image_param (the first `image` param's key, or null: what Reuse image lists, §10)
 GET  /api/workflows/:id                 manifest + metadata (+ has_user_copy)
 GET  /api/workflows/:id/inputs          every literal input of api.json: [{node_id, node_type, node_title, input, value, type_hint}]
 PUT  /api/workflows/:id                 save manifest / ui+api json (bundled → creates the user copy); with
@@ -2279,7 +2307,7 @@ GET  /api/media/*?max_edge=N             a smaller copy, whole frame, never enla
 GET  /api/config                        contents of config.yaml (effective, after CLI overrides)
 PATCH /api/config                       partial update, written to config.yaml
 GET  /api/families                      hardcoded list with model/workflow counts
-GET  /api/models?kind&class&family&q&tags&hidden&sort  q: substring, case-insensitive, over display name + filename + tags; returns output_count, sample_count, last_used_at, added_at; one entry per model, with `files` (every copy on disk, canonical first) (§8.1)
+GET  /api/models?kind&class&family&q&tags&hidden&sort  q: substring, case-insensitive, over display name + filename + tags + sha256 (with or without `sha256:`); returns output_count, sample_count, last_used_at, added_at; one entry per model, with `files` (every copy on disk, canonical first) (§8.1)
                                         tags: comma separated, all required; hidden=1 lists the hidden pile instead of the visible one
                                         sort: added (newest first, default) | oldest | name; added_at is the file's creation time, else its mtime
                                         also returns `classes`: the class of every configured folder kind, which is what the Models tabs group by

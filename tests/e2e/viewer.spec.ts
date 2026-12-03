@@ -41,7 +41,7 @@ async function generateWithTheLora(
   await page.goto("/generate");
   await expect(page.getByText("ComfyUI connected")).toBeVisible();
   await page.locator(".workflow-card").click();
-  await page.getByRole("button", { name: /^Illustrious XL prompt/ }).click();
+  await page.getByRole("button", { name: /^Illustrious XL$/ }).click();
   await expect(page.locator('[data-panel-loading="false"]')).toBeVisible();
 
   const prompt = `a brass orrery on slate, viewer keys ${Date.now()}`;

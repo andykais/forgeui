@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FamilyBadge from "../components/FamilyBadge.svelte";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import GripVertical from "@lucide/svelte/icons/grip-vertical";
   import FileJson from "@lucide/svelte/icons/file-json";
@@ -212,7 +213,7 @@
             </td>
             <td>
               {#if workflow.family}
-                <span class="badge accent">{workflow.family}</span>
+                <FamilyBadge family={workflow.family} />
               {:else}
                 <span class="dim">—</span>
               {/if}

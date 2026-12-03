@@ -9,7 +9,7 @@ import { expect, type Page, test } from "@playwright/test";
 async function pickKrea(page: Page) {
   await page.goto("/generate");
   await page.locator(".workflow-card").click();
-  await page.getByRole("button", { name: /^Krea 2 Turbo prompt/ }).click();
+  await page.getByRole("button", { name: /^Krea 2 Turbo$/ }).click();
   await expect(page.locator('[data-panel-loading="false"]')).toBeVisible();
 }
 
@@ -138,7 +138,7 @@ test("the picker lists a workflow's templates under it, and what one makes says 
   await page.locator(".workflow-card").click();
   // Under its workflow, inside the family group: the next rows after Krea 2
   // Turbo, before the next workflow.
-  const options = page.locator(".popover button.option");
+  const options = page.locator("[data-workflow-dialog] button.option");
   const rows = await options.evaluateAll((elements) =>
     elements.map((element) => ({
       text: element.textContent ?? "",
@@ -180,7 +180,7 @@ test("the picker lists a workflow's templates under it, and what one makes says 
 
   // Its row in the picker now shows what it made, as a workflow's does.
   await page.locator(".workflow-card").click();
-  const row = page.locator(".popover button.template-option").filter({ hasText: name });
+  const row = page.locator("[data-workflow-dialog] button.template-option").filter({ hasText: name });
   await expect(row.locator(".template-thumb img")).toHaveAttribute(
     "src",
     body.outputs[0].media_url,

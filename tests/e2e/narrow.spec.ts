@@ -58,7 +58,7 @@ async function anOutput(page: import("@playwright/test").Page) {
   // selected workflow, and `smoke.spec.ts` — which sorts after this file —
   // asserts that its required field starts empty.
   await page.locator(".workflow-card").click();
-  await page.getByRole("button", { name: /^Illustrious XL prompt/ }).click();
+  await page.getByRole("button", { name: /^Illustrious XL$/ }).click();
   await expect(page.locator('[data-panel-loading="false"]')).toBeVisible();
   await page.locator('[data-param="prompt"] textarea').fill("a heron in reeds");
   await page.getByRole("button", { name: "Generate", exact: true }).click();

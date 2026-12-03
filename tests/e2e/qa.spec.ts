@@ -200,12 +200,14 @@ test("Generate", async ({ page, request }) => {
   const group = "Generate";
   await connected(page, "/generate");
 
-  await shot(page, group, "Workflow picker", "Grouped by family and kind.", () =>
+  await shot(page, group, "Workflow picker", "The dialog: every workflow and template, grouped by family and kind, with outputs, checkpoints and LoRAs.", () =>
     page.locator(".workflow-card").click());
+  await shot(page, group, "Workflow picker, searching", "\"upscale\": each Upscale 2× under the workflow it belongs to.", () =>
+    page.getByLabel("Search workflows").fill("upscale"));
   await closePopovers(page);
 
   await shot(page, group, "Panel filled", "Krea 2 Turbo with a prompt, Advanced open.", async () => {
-    await pickWorkflow(page, /^Krea 2 Turbo prompt/);
+    await pickWorkflow(page, /^Krea 2 Turbo$/);
     await page
       .locator('[data-param="prompt"] textarea')
       .fill("overgrown concrete stairwell at dusk, volumetric fog, 35mm");
@@ -236,7 +238,7 @@ test("Generate", async ({ page, request }) => {
   // until it is interrupted, so the card is there to be cancelled.
   await shot(page, group, "Running job cancelled", "Cancel on the running card interrupts it.", async () => {
     await request.post(`${comfyUrl}/__fake/scenario?name=cancel-while-running`);
-    await generate(page, /^Illustrious XL prompt/, "a kite over salt flats, cancelled mid-run");
+    await generate(page, /^Illustrious XL$/, "a kite over salt flats, cancelled mid-run");
     const card = page.locator(".card.running");
     await expect(card).toBeVisible({ timeout: 30_000 });
     await card.getByRole("button", { name: "Cancel" }).click();
@@ -245,7 +247,7 @@ test("Generate", async ({ page, request }) => {
 
   await shot(page, group, "Failed job", "The fake ComfyUI errors mid-graph.", async () => {
     await request.post(`${comfyUrl}/__fake/scenario?name=error-mid-graph`);
-    await generate(page, /^Illustrious XL prompt/, "a heron in reeds, this one fails");
+    await generate(page, /^Illustrious XL$/, "a heron in reeds, this one fails");
     await expect(page.locator(".card.failed")).toBeVisible({ timeout: 30_000 });
   });
 
@@ -276,7 +278,7 @@ test("Generate", async ({ page, request }) => {
   await shot(page, group, "Session grid", "Several finished generations.", async () => {
     for (const prompt of ["a granite bowl of figs, north light", "a fox asleep on warm stone"]) {
       const before = await page.locator(".tile").count();
-      await generate(page, /^Illustrious XL prompt/, prompt);
+      await generate(page, /^Illustrious XL$/, prompt);
       await expect(page.locator(".tile")).toHaveCount(before + 1, { timeout: 60_000 });
     }
   });
@@ -360,6 +362,16 @@ test("Models", async ({ page }) => {
   });
   await shot(page, group, "LoRAs table", "The library as a table.", () =>
     page.locator('button[title="Table"]').click());
+  await shot(page, group, "Search by sha256", "A hash prefix, with sha256: in front, finds its model.", async () => {
+    const body = await (await page.request.get("/api/models?class=lora")).json();
+    const hash = body.models?.find((model: { hash: string | null }) => model.hash)?.hash;
+    if (!hash) throw new Error("no hashed LoRA in /api/models");
+    const search = page.getByPlaceholder(/Search by name/);
+    await search.fill(`sha256:${hash.slice(0, 10)}`);
+    await search.press("Enter");
+    await expect(page.locator(".count")).toContainText("1 model");
+  });
+  await page.goto("/models?class=lora&view=table");
 
   const id = await aLora(page).catch(() => null);
   await shot(page, group, "Model page", "A LoRA's page: header, strengths, outputs.", async () => {
@@ -468,7 +480,7 @@ test("Templates", async ({ page }) => {
 
   await shot(page, group, "Save as template", "Saving the panel: each input saved, asked or open.", async () => {
     await connected(page, "/generate");
-    await pickWorkflow(page, /^Krea 2 Turbo prompt/);
+    await pickWorkflow(page, /^Krea 2 Turbo$/);
     await page.getByRole("button", { name: "Reset to defaults" }).click();
     await page.locator('[data-param="prompt"] textarea').fill("a heron in reeds");
     await page.getByRole("button", { name: "Save as template" }).click();
@@ -480,7 +492,7 @@ test("Templates", async ({ page }) => {
   });
   await shot(page, group, "Picker with templates", "Templates as smaller rows under their workflow.", async () => {
     await page.locator(".workflow-card").click();
-    await page.locator(".popover .template-option").filter({ hasText: "Quiet herons" })
+    await page.locator("[data-workflow-dialog] .template-option").filter({ hasText: "Quiet herons" })
       .scrollIntoViewIfNeeded();
   });
   await closePopovers(page);
@@ -596,7 +608,7 @@ test("MOSS-Image", async ({ page }) => {
   };
 
   await panel(
-    /^MOSS-Image prompt/,
+    /^MOSS-Image$/,
     "Text to image",
     "Prompt, the enhancer switch (on by default), a real negative, model and size.",
     "Sampling, skip-layer guidance, the loaders; Enhancer length shows while enhance is on.",
@@ -642,7 +654,7 @@ test("MOSS-Image", async ({ page }) => {
   });
   await shot(page, group, "Layout, Poster template", "The bundled Poster template: the official example's six boxes.", async () => {
     await page.locator(".workflow-card").click();
-    await page.locator(".popover .template-option").filter({ hasText: "Poster" }).click();
+    await page.locator("[data-workflow-dialog] .template-option").filter({ hasText: "Poster" }).click();
     await expect(page.locator(".from-template")).toContainText("Poster");
     await expect(page.locator('[data-box="6"]')).toBeVisible();
     await page.locator('[data-param="boxes"]').scrollIntoViewIfNeeded();

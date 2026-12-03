@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FamilyBadge from "../FamilyBadge.svelte";
   import Plus from "@lucide/svelte/icons/plus";
   import X from "@lucide/svelte/icons/x";
   import Link from "@lucide/svelte/icons/link";
@@ -365,7 +366,7 @@
       />
       {#if family}
         <button class="show-all" onclick={() => (showAll = !showAll)}>
-          {showAll ? `Filter to ${family}` : "Show all"}
+          {#if showAll}Filter to <span class="family-name">{family}</span>{:else}Show all{/if}
         </button>
       {/if}
       <TagFilter
@@ -414,7 +415,7 @@
             {#if added}
               <span class="dim added">added</span>
             {:else}
-              <span class="badge">{model.family}</span>
+              <FamilyBadge family={model.family} />
             {/if}
           </button>
         {/each}

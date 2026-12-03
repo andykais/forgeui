@@ -15,7 +15,7 @@ test("submit, watch progress, see the card, refresh, still there", async ({ page
 
   // Pick a workflow through the card's picker popover (§11.2).
   await page.locator(".workflow-card").click();
-  await page.getByRole("button", { name: /^Krea 2 Turbo prompt/ }).click();
+  await page.getByRole("button", { name: /^Krea 2 Turbo$/ }).click();
   await expect(page.locator('[data-panel-loading="false"]')).toBeVisible();
   await expect(page.locator(".workflow-card")).toContainText("Krea 2 Turbo");
 
@@ -194,7 +194,7 @@ test("the LoRA picker lists the scanned folder, and rows link their strengths", 
 }) => {
   await page.goto("/generate");
   await page.locator(".workflow-card").click();
-  await page.getByRole("button", { name: /^Krea 2 Turbo prompt/ }).click();
+  await page.getByRole("button", { name: /^Krea 2 Turbo$/ }).click();
   await expect(page.locator('[data-panel-loading="false"]')).toBeVisible();
 
   await page.getByRole("button", { name: /Add/ }).click();
@@ -233,7 +233,7 @@ test("scan, hash, then find a generation from the model that made it", async ({
   // Generate with a LoRA, so there is something to attribute.
   await page.goto("/generate");
   await page.locator(".workflow-card").click();
-  await page.getByRole("button", { name: /^Krea 2 Turbo prompt/ }).click();
+  await page.getByRole("button", { name: /^Krea 2 Turbo$/ }).click();
   await expect(page.locator('[data-panel-loading="false"]')).toBeVisible();
 
   const promptText = `a heron in reeds, models take ${Date.now()}`;
@@ -279,7 +279,7 @@ test("scan, hash, then find a generation from the model that made it", async ({
 
   // The sample is on the model page, and can become its thumbnail (§8.3).
   await page.keyboard.press("Escape");
-  await page.goto("/models?kind=loras");
+  await page.goto("/models?class=lora");
   await page.getByText("Film grain 35mm").first().click();
   await expect(page.getByText("Samples")).toBeVisible();
   const sample = page.locator("figure").first();
@@ -287,4 +287,58 @@ test("scan, hash, then find a generation from the model that made it", async ({
   await sample.hover();
   await page.getByLabel(/Set .* as thumbnail/).click();
   await expect(page.getByText("thumbnail")).toBeVisible();
+});
+
+test("Alt+W opens the workflow picker, from the prompt too, and closes it", async ({
+  page,
+}) => {
+  await page.goto("/generate?workflow=krea2");
+  await expect(page.getByText("ComfyUI connected")).toBeVisible();
+  await expect(page.locator('[data-panel-loading="false"]')).toBeVisible();
+  const dialog = page.locator("[data-workflow-dialog]");
+
+  // With the caret in the prompt: the chord types nothing, so it still answers.
+  const prompt = page.locator('[data-param="prompt"] textarea').first();
+  await prompt.click();
+  await page.keyboard.press("Alt+w");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("Alt+W");
+
+  // The same chord closes it, and nothing was typed into the prompt.
+  await page.keyboard.press("Alt+w");
+  await expect(dialog).toBeHidden();
+  await expect(prompt).not.toHaveValue(/[w∑]$/);
+
+  // And from nowhere in particular; Escape closes it as before.
+  await page.locator("body").click({ position: { x: 900, y: 600 } });
+  await page.keyboard.press("Alt+w");
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
+
+test("a binding that names the space bar opens the picker with it", async ({
+  page,
+  request,
+}) => {
+  // The space bar's `key` is " "; `Space` in config.yaml has to mean it.
+  const before = (await (await request.get("/api/config")).json()).keys.open_workflows;
+  const patched = await request.patch("/api/config", {
+    data: { keys: { open_workflows: ["Ctrl+Shift+Space"] } },
+  });
+  expect(patched.ok()).toBe(true);
+  try {
+    await page.goto("/generate?workflow=krea2");
+    await expect(page.getByText("ComfyUI connected")).toBeVisible();
+    await expect(page.locator('[data-panel-loading="false"]')).toBeVisible();
+    const dialog = page.locator("[data-workflow-dialog]");
+    await page.locator('[data-param="prompt"] textarea').first().click();
+    await page.keyboard.press("Control+Shift+Space");
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("Ctrl+Shift+Space");
+    await page.keyboard.press("Control+Shift+Space");
+    await expect(dialog).toBeHidden();
+  } finally {
+    await request.patch("/api/config", { data: { keys: { open_workflows: before } } });
+  }
 });

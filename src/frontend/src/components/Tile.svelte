@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FamilyBadge from "./FamilyBadge.svelte";
   import type { Output } from "../types.ts";
   import { clock } from "../lib/format.ts";
   import { startOutputDrag } from "../lib/drag.ts";
@@ -93,7 +94,11 @@
 
   <div class="strip">
     <span class="prompt">{output.prompt ?? output.id}</span>
-    <span class="meta mono dim">{output.family ?? output.workflow_id ?? ""}</span>
+    {#if output.family}
+      <span class="meta"><FamilyBadge family={output.family} /></span>
+    {:else}
+      <span class="meta mono dim">{output.workflow_id ?? ""}</span>
+    {/if}
   </div>
 </div>
 

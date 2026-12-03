@@ -486,6 +486,15 @@ Deno.test("a hashed model can be named, filed and tagged", async () => {
     assertEquals((await models(app, "?family=sd15")).models.length, 1);
     assertEquals((await models(app, "?family=unset")).models.length, 2);
     assertEquals((await models(app, "?q=nothing")).models.length, 0);
+    // And the sha256: a prefix finds it, as does the hash with `sha256:` in
+    // front, the way the model page and a sidecar write it.
+    const byHash = await models(app, `?q=${lora.hash!.slice(0, 12)}`);
+    assertEquals(byHash.models.map((model) => model.hash), [lora.hash]);
+    const byPrefixed = await models(
+      app,
+      `?q=${encodeURIComponent(`SHA256:${lora.hash}`)}`,
+    );
+    assertEquals(byPrefixed.models.map((model) => model.hash), [lora.hash]);
 
     // `tags` asks for tags and nothing else: `q=film` also matches the
     // filename, where this only matches the tag.
@@ -699,6 +708,7 @@ Deno.test("families come back with model and workflow counts", async () => {
         "ace-step",
         "ace-step-1.5",
         "anima",
+        "breeze-tts",
         "chroma",
         "flux",
         "flux2",
@@ -738,6 +748,8 @@ Deno.test("families come back with model and workflow counts", async () => {
     assertEquals(byName.get("minimax-h3")?.workflows, 2);
     // MOSS-Image: the usual three, plus edit, depth control and layout.
     assertEquals(byName.get("moss-image")?.workflows, 6);
+    // And the two speech workflows, filed with Breeze TTS 2.
+    assertEquals(byName.get("breeze-tts")?.workflows, 2);
   });
 });
 

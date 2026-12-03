@@ -162,6 +162,7 @@ const REPO_FAMILIES: [RegExp, string][] = [
   [/ltx-?2/i, "ltx-2"],
   [/ltx/i, "ltx"],
   [/minimax-?h3/i, "minimax-h3"],
+  [/breeze-?tts/i, "breeze-tts"],
   [/moss-?image/i, "moss-image"],
   [/z-?image/i, "z-image"],
   [/wan-?2|\bwan\b/i, "wan2"],

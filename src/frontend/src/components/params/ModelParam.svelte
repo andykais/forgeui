@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FamilyBadge from "../FamilyBadge.svelte";
   import Popover from "../Popover.svelte";
   import { matcher } from "../../lib/search.ts";
   import { byChoice } from "../../lib/models.ts";
@@ -85,7 +86,7 @@
       <span class="warn" title="Not in your model folders">not found</span>
     {/if}
     {#if selected && selected.family !== "unset"}
-      <span class="badge">{selected.family}</span>
+      <FamilyBadge family={selected.family} />
     {/if}
   </button>
 
@@ -130,7 +131,7 @@
             onclick={() => pick(model)}
           >
             <span class="option-name">{model.display_name}</span>
-            <span class="option-kind mono">{model.family}</span>
+            <span class="option-kind family-name">{model.family}</span>
           </button>
         {/each}
       {/if}
@@ -174,15 +175,6 @@
     padding: 1px 6px;
     font-size: 11px;
     color: var(--error);
-  }
-
-  .badge {
-    flex: none;
-    padding: 1px 6px;
-    font-size: 11px;
-    color: var(--text-3);
-    background: var(--control);
-    border-radius: 999px;
   }
 
   .search {

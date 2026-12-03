@@ -35,6 +35,10 @@ export type ApiLink = [string, number];
  * Qwen3-VL text encoder: nothing else here shares its latent or its
  * conditioning, so it is a family of one.
  *
+ * `breeze-tts` is Breeze TTS 2, the speech model. Its workflows pick a build
+ * by label rather than a file (DESIGN-AUDIO §4.4), so no picker narrows by
+ * it; it files the builds and groups the speech workflows.
+ *
  * `moss-image` is OpenMOSS's MOSS-Image: its own DiT on a Qwen3.5 text
  * encoder and the small Flux.2 VAE. Sharing the VAE does not make it a
  * Flux.2: neither its weights nor its LoRAs load into the other.
@@ -59,6 +63,7 @@ export const FAMILIES = [
   "sd15",
   "ace-step",
   "ace-step-1.5",
+  "breeze-tts",
 ] as const;
 export type Family = typeof FAMILIES[number];
 

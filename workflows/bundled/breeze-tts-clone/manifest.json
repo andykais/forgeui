@@ -1,7 +1,7 @@
 {
   "id": "breeze-tts-clone",
   "name": "Breeze TTS (voice clone)",
-  "family": null,
+  "family": "breeze-tts",
   "kind": "audio",
   "category": null,
   "description": "Speech in a cloned voice. Give it a clean reference clip and that clip's exact transcript, and it says whatever you write in the same voice. Tick \"Direct the read\" to keep the voice but steer the delivery.",

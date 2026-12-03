@@ -70,6 +70,8 @@ Deno.test("first run writes config.yaml with defaults and a keys block", async (
       brush_larger: ["]"],
       undo: ["z"],
       redo: ["y", "Z"],
+      // The workflow picker, as a chord (§11.4).
+      open_workflows: ["Alt+w"],
     });
     // Every known kind is written out empty, so pointing one somewhere is
     // an edit rather than a guess at the key's name (§3).
@@ -422,6 +424,51 @@ Deno.test("a default that changed reaches a config already on disk", async () =>
       (after.keys as Record<string, string[]>).select_prev,
       ["ArrowLeft", "a"],
     );
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("the workflow picker's chord reaches a config written before it", async () => {
+  const dir = await Deno.makeTempDir({ prefix: "forgeui-config-" });
+  try {
+    // The previous build's whole keys block, mask editor included.
+    await Deno.writeTextFile(
+      dataPaths(dir).configFile,
+      [
+        "keys:",
+        "  select_prev: [ArrowLeft, a]",
+        "  select_next: [ArrowRight, d]",
+        "  select_up: [ArrowUp, w]",
+        "  select_down: [ArrowDown, s]",
+        "  fullscreen: [f]",
+        "  close: [Escape]",
+        '  brush_smaller: ["["]',
+        '  brush_larger: ["]"]',
+        "  undo: [z]",
+        "  redo: [y, Z]",
+        "",
+      ].join("\n"),
+    );
+    const { store } = await loadConfig({ dataDir: dir });
+    assertEquals(store.config.keys.open_workflows, ["Alt+w"]);
+    const after = parseYaml(
+      await Deno.readTextFile(dataPaths(dir).configFile),
+    ) as Record<string, unknown>;
+    assertEquals(
+      (after.keys as Record<string, string[]>).open_workflows,
+      ["Alt+w"],
+    );
+
+    // An edited block keeps its own bindings, and still gets the new action
+    // from the defaults underneath it.
+    await Deno.writeTextFile(
+      dataPaths(dir).configFile,
+      ["keys:", "  fullscreen: [g]", ""].join("\n"),
+    );
+    const edited = await loadConfig({ dataDir: dir });
+    assertEquals(edited.store.config.keys.fullscreen, ["g"]);
+    assertEquals(edited.store.config.keys.open_workflows, ["Alt+w"]);
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
