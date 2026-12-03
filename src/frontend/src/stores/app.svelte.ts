@@ -634,6 +634,17 @@ class AppState {
 const MODIFIERS = ["Alt", "Ctrl", "Meta", "Shift"] as const;
 
 /**
+ * Key names a person writes that are not what `KeyboardEvent.key` reports:
+ * the space bar is " ", which nobody can read in a YAML list.
+ */
+const KEY_ALIASES: Record<string, string> = {
+  Space: " ",
+  Spacebar: " ",
+  Esc: "Escape",
+  Plus: "+",
+};
+
+/**
  * Whether one binding from `config.yaml` is this key press (§11.4).
  *
  * A bare binding (`a`, `ArrowLeft`) never matches a press that carries ctrl,
@@ -651,9 +662,14 @@ export function matchesBinding(binding: string, event: KeyboardEvent): boolean {
   if (![...held].every((part) => (MODIFIERS as readonly string[]).includes(part))) {
     return false;
   }
+  // What `event.key` says for a key whose name is not what it types: the
+  // space bar arrives as " ", so a binding that says `Space` must mean that.
+  const typed = KEY_ALIASES[key] ?? key;
   if (held.size === 0) {
     if (event.ctrlKey || event.metaKey || event.altKey) return false;
-    return event.key === key;
+    // Exact, so `z` (undo) and `Z` (redo) stay two bindings; a key may also
+    // be named by its physical code (`Space`, `KeyW`).
+    return event.key === typed || (key.length > 1 && event.code === key);
   }
   if (
     event.altKey !== held.has("Alt") ||
@@ -663,7 +679,8 @@ export function matchesBinding(binding: string, event: KeyboardEvent): boolean {
   ) {
     return false;
   }
-  if (event.key.toLowerCase() === key.toLowerCase()) return true;
+  if (event.key.toLowerCase() === typed.toLowerCase()) return true;
+  if (key.length > 1 && event.code === key) return true;
   if (/^[a-z]$/i.test(key)) return event.code === `Key${key.toUpperCase()}`;
   if (/^[0-9]$/.test(key)) return event.code === `Digit${key}`;
   return false;

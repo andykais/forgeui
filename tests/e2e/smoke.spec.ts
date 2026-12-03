@@ -316,3 +316,29 @@ test("Alt+W opens the workflow picker, from the prompt too, and closes it", asyn
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 });
+
+test("a binding that names the space bar opens the picker with it", async ({
+  page,
+  request,
+}) => {
+  // The space bar's `key` is " "; `Space` in config.yaml has to mean it.
+  const before = (await (await request.get("/api/config")).json()).keys.open_workflows;
+  const patched = await request.patch("/api/config", {
+    data: { keys: { open_workflows: ["Ctrl+Shift+Space"] } },
+  });
+  expect(patched.ok()).toBe(true);
+  try {
+    await page.goto("/generate?workflow=krea2");
+    await expect(page.getByText("ComfyUI connected")).toBeVisible();
+    await expect(page.locator('[data-panel-loading="false"]')).toBeVisible();
+    const dialog = page.locator("[data-workflow-dialog]");
+    await page.locator('[data-param="prompt"] textarea').first().click();
+    await page.keyboard.press("Control+Shift+Space");
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("Ctrl+Shift+Space");
+    await page.keyboard.press("Control+Shift+Space");
+    await expect(dialog).toBeHidden();
+  } finally {
+    await request.patch("/api/config", { data: { keys: { open_workflows: before } } });
+  }
+});

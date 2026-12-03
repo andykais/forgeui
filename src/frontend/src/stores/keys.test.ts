@@ -9,7 +9,7 @@ import type { Config } from "../types.ts";
 
 vi.mock("../api.ts", () => ({ api: {} }));
 
-const { app } = await import("./app.svelte.ts");
+const { app, matchesBinding } = await import("./app.svelte.ts");
 
 function press(key: string, modifiers: Partial<KeyboardEventInit> = {}) {
   return app.keyAction(new KeyboardEvent("keydown", { key, ...modifiers }));
@@ -76,6 +76,32 @@ describe("the key bindings", () => {
     // Option+W types ∑; the key underneath is still W.
     expect(press("∑", { altKey: true, code: "KeyW" })).toBe("open_workflows");
     expect(press("∑", { code: "KeyW" })).toBeNull();
+  });
+
+  test("a key named for what it is, not what it types, still matches", () => {
+    // The space bar's `key` is " "; a binding that says Space means it.
+    const space = (modifiers: Partial<KeyboardEventInit>) =>
+      new KeyboardEvent("keydown", { key: " ", code: "Space", ...modifiers });
+    expect(
+      matchesBinding("Ctrl+Shift+Space", space({ ctrlKey: true, shiftKey: true })),
+    ).toBe(true);
+    expect(matchesBinding("Ctrl+Space", space({ ctrlKey: true }))).toBe(true);
+    expect(matchesBinding("Ctrl+Space", space({}))).toBe(false);
+    expect(matchesBinding("Space", space({}))).toBe(true);
+    // Or by its physical code, written out.
+    expect(
+      matchesBinding(
+        "Alt+KeyW",
+        new KeyboardEvent("keydown", { key: "w", code: "KeyW", altKey: true }),
+      ),
+    ).toBe(true);
+    // A bare letter stays exact: z is undo, Z is redo.
+    expect(
+      matchesBinding("z", new KeyboardEvent("keydown", { key: "Z", code: "KeyZ" })),
+    ).toBe(false);
+    expect(matchesBinding("Esc", new KeyboardEvent("keydown", { key: "Escape" }))).toBe(
+      true,
+    );
   });
 
   test("how a binding reads on screen", () => {

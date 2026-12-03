@@ -2214,7 +2214,11 @@ table toggle** — small tiles, large tiles, table — stored per screen.
   left exactly as it is. `SUPERSEDED_KEYS` in `src/config/config.ts` is that
   history — append to it when a default changes again.
 
-  Values are `KeyboardEvent.key` names; a list allows alternates. Adding a
+  Values are `KeyboardEvent.key` names; a list allows alternates. A key whose
+  `key` is not its name may be written by name — `Space` (the space bar's
+  `key` is `" "`), `Esc`, `Plus` — or by its physical `KeyboardEvent.code`
+  (`Space`, `KeyW`). *Amended:* `Ctrl+Shift+Space` matched nothing, because
+  the comparison was against `" "`. Adding a
   new shortcut later means adding a key here, not a hardcoded handler.
 
 ### 11.5 Visual system
