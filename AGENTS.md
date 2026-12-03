@@ -136,7 +136,9 @@ ignored unless `FORGEUI_COMFY_URL` is set, so `deno task test` still needs
 nothing. `scripts/with_comfy.ts` sets that (and the rest of
 `tests/contract/env.ts`) by starting the ComfyUI `scripts/setup-comfy.sh`
 provisioned. When the contract check disagrees with the fake, the fake is what
-changes.
+changes. CI runs them in a `comfy` job of their own, in parallel with `test`:
+`test:comfy:graphs` without weights on every pull request, and the whole of
+`test:comfy` (which includes it) with SD 1.5 on main.
 
 `sd15` is the one bundled workflow that can actually run: its weights are a
 download rather than a choice, so it is what the contract check generates with.

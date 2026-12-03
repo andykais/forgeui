@@ -13,8 +13,16 @@
 # the pull-request CI job provisions without it.
 set -euo pipefail
 
-# shellcheck source=comfy-pins.sh
-. "$(dirname "${BASH_SOURCE[0]}")/comfy-pins.sh"
+# The ComfyUI and node pack versions this repository is verified against.
+# The Containerfile keeps the same values as ARG defaults, and
+# tests/unit/comfy_pins_test.ts fails when the two disagree, so the ComfyUI
+# the tests run is the one the image ships. A pack is pinned to a commit, not
+# a branch: a pack that moves under you is the likeliest source of "it worked
+# last week" (docs/DESIGN-AUDIO.md §6).
+COMFY_VERSION=v0.46.4
+# The speech workflows (breeze-tts-clone, breeze-tts-design).
+BREEZE_NODES_REPO=https://github.com/Saganaki22/ComfyUI-Breeze-TTS-2.git
+BREEZE_NODES_COMMIT=0a7f8db7990439d417f8d04f1629785aa35dd120
 
 COMFY_VERSION="${FORGEUI_COMFY_VERSION:-$COMFY_VERSION}"
 WANT_CHECKPOINT="${FORGEUI_COMFY_CHECKPOINT:-1}"
@@ -69,8 +77,7 @@ step "PyTorch (CPU wheels)"
 step "ComfyUI requirements"
 "$VENV_DIR/bin/python" -m pip install --quiet -r "$COMFY_DIR/requirements.txt"
 
-# The custom node packs the bundled workflows use, at the pins in
-# comfy-pins.sh. Only each pack's own requirements are installed: like the
+# The custom node packs the bundled workflows use, at the pins above. Only each pack's own requirements are installed: like the
 # Containerfile, nothing here lets a pack touch torch.
 install_pack() {
   local name="$1" repo="$2" commit="$3"
@@ -87,14 +94,7 @@ install_pack() {
     "$VENV_DIR/bin/python" -m pip install --quiet -r "$dir/requirements.txt"
   fi
 }
-# Every pack comfy-pins.sh declares as <NAME>_NODES_REPO + <NAME>_NODES_COMMIT,
-# cloned under its repository's own name, so adding one is a change to that
-# file alone.
-for repo_var in $(compgen -A variable | grep '_NODES_REPO$'); do
-  commit_var="${repo_var%_REPO}_COMMIT"
-  repo="${!repo_var}"
-  install_pack "$(basename "$repo" .git)" "$repo" "${!commit_var:?$commit_var is not set in comfy-pins.sh}"
-done
+install_pack ComfyUI-Breeze-TTS-2 "$BREEZE_NODES_REPO" "$BREEZE_NODES_COMMIT"
 
 step "Checkpoint $MODEL_FILE"
 mkdir -p "$MODEL_DIR"

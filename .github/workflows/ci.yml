@@ -126,56 +126,24 @@ jobs:
       - name: End-to-end smoke test
         run: deno task test:e2e
 
-      ################################################################################################################
-      # The real ComfyUI (docs/HARDWARE-CHECKLIST.md): a pinned clone, CPU torch wheels and a ~2 GB SD 1.5           #
-      # checkpoint, all under ~/.forgeui-comfy and none of it in the repo. Too slow and too large for every pull     #
-      # request, so it runs on main only; a pull request is covered by tests/fake-comfy/ as before. Measured at      #
-      # 1m37s on a warm cache, against the ~5m it takes to provision from cold.                                      #
-      #                                                                                                             #
-      # The browser half, `deno task test:e2e:comfy`, is not here yet; it would slot in after the contract check on  #
-      # the same install.                                                                                           #
-      ################################################################################################################
-      - name: Setup Python
-        if: github.ref == 'refs/heads/main'
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-
-      ################################################################################################################
-      # The checkpoint alone is ~2 GB and the CPU torch wheels several more, so the whole install is cached rather   #
-      # than the download alone. setup-comfy.sh skips each step whose result is already there, so a partial or stale #
-      # restore is topped up rather than rebuilt. The pinned ComfyUI version lives in that script, so hashing it is  #
-      # what retires the cache when the pin moves.                                                                   #
-      ################################################################################################################
-      - name: Cache the ComfyUI install
-        if: github.ref == 'refs/heads/main'
-        uses: actions/cache@v6
-        with:
-          path: ~/.forgeui-comfy
-          key: "comfy:${{ runner.os }}:py${{ env.PYTHON_VERSION }}:${{ hashFiles('scripts/setup-comfy.sh', 'scripts/comfy-pins.sh') }}"
-
-      - name: Provision ComfyUI
-        if: github.ref == 'refs/heads/main'
-        run: deno task comfy:setup
-
-      ################################################################################################################
-      # §14.1: the contract check against a real ComfyUI, then the app-level run that generates with sd15 — the one  #
-      # bundled workflow whose weights are a download rather than a choice. When this disagrees with                 #
-      # tests/fake-comfy/, the fake is what changes.                                                                 #
-      ################################################################################################################
-      - name: Contract check against a real ComfyUI
-        if: github.ref == 'refs/heads/main'
-        run: deno task test:comfy
-
   ######################################################################################################################
-  # Issue #65: every bundled workflow, built the way the app queues it (defaults, each bool flipped, each enum option),   #
-  # validated by a real ComfyUI. ComfyUI checks a whole graph before it opens a file, so zero-byte stand-ins with the   #
-  # right names are all the "models" it needs: no GPU, no checkpoint, which is why this one runs on every pull request #
-  # while the SD 1.5 run above stays on main. Its own cache key, because this install has no checkpoint in it and a    #
-  # shared key would hand main a cache it then tops up with 2 GB on every run.                                        #
+  # The real ComfyUI (docs/HARDWARE-CHECKLIST.md): a pinned clone, CPU torch wheels and, on main, a ~2 GB SD 1.5       #
+  # checkpoint, all under ~/.forgeui-comfy and none of it in the repo. Its own job because it needs Python, torch and  #
+  # ComfyUI and `test` needs none of them; it runs alongside `test` (no `needs:`), so it adds nothing to the critical  #
+  # path. 2m07s from a cold cache without the checkpoint, against test's 3m34s.                                        #
+  #                                                                                                                    #
+  # Pull requests: no checkpoint, and test:comfy:graphs — every bundled workflow, built the way the app queues it and  #
+  # validated by a real ComfyUI with zero-byte stand-ins for the models (tests/contract/bundled_graphs_test.ts).       #
+  # Main: the checkpoint too, and test:comfy — the §14.1 contract check, the app-level sd15 run, and the bundled       #
+  # graphs, which live in the same folder, so nothing runs twice.                                                      #
+  #                                                                                                                    #
+  # The browser half, `deno task test:e2e:comfy`, is not here yet; it would slot in after test:comfy on main.          #
   ######################################################################################################################
-  bundled-graphs:
+  comfy:
     runs-on: ubuntu-latest
+    env:
+      # The SD 1.5 checkpoint is only needed by the main-only sampler run.
+      FORGEUI_COMFY_CHECKPOINT: "${{ github.ref == 'refs/heads/main' && '1' || '0' }}"
 
     steps:
       - name: Checkout repository
@@ -191,16 +159,31 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      - name: Cache the ComfyUI install (no checkpoint)
+      ################################################################################################################
+      # The CPU torch wheels are several GB and the checkpoint ~2 GB, so the whole install is cached rather than the #
+      # downloads alone. setup-comfy.sh skips each step whose result is already there, so a partial or stale restore #
+      # is topped up rather than rebuilt; it holds the ComfyUI and node pack pins, so hashing it retires the cache   #
+      # when a pin moves. One key with the checkpoint and one without, so a pull request never restores or saves a   #
+      # checkpoint it does not use.                                                                                  #
+      ################################################################################################################
+      - name: Cache the ComfyUI install
         uses: actions/cache@v6
         with:
           path: ~/.forgeui-comfy
-          key: "comfy-graphs:${{ runner.os }}:py${{ env.PYTHON_VERSION }}:${{ hashFiles('scripts/setup-comfy.sh', 'scripts/comfy-pins.sh') }}"
+          key: "comfy:${{ runner.os }}:py${{ env.PYTHON_VERSION }}:ckpt${{ env.FORGEUI_COMFY_CHECKPOINT }}:${{ hashFiles('scripts/setup-comfy.sh') }}"
 
-      - name: Provision ComfyUI without weights
+      - name: Provision ComfyUI
         run: deno task comfy:setup
-        env:
-          FORGEUI_COMFY_CHECKPOINT: "0"
 
       - name: Validate every bundled workflow against a real ComfyUI
+        if: github.ref != 'refs/heads/main'
         run: deno task test:comfy:graphs
+
+      ################################################################################################################
+      # §14.1: the contract check against a real ComfyUI, then the app-level run that generates with sd15 — the one  #
+      # bundled workflow whose weights are a download rather than a choice — then the bundled graphs. When this      #
+      # disagrees with tests/fake-comfy/, the fake is what changes.                                                  #
+      ################################################################################################################
+      - name: Contract check against a real ComfyUI
+        if: github.ref == 'refs/heads/main'
+        run: deno task test:comfy

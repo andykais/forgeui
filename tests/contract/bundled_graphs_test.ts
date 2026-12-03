@@ -42,7 +42,7 @@ import { COMFY_URL, contractTest, INPUT_DIR, PLACEHOLDER_DIR } from "./env.ts";
  * because a switch or an enum decides which nodes run and what they hold,
  * and ComfyUI refuses a number outside the node's own range. A new workflow
  * is covered by adding it; a new node pack needs its pin in
- * `scripts/comfy-pins.sh`; a new kind of input file needs a line in
+ * `scripts/setup-comfy.sh`; a new kind of input file needs a line in
  * {@link inputFile}.
  *
  * Not tried: other combinations of switches and enums than the two above,
