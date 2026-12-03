@@ -7,7 +7,7 @@ import {
   StoredPathError,
 } from "../config/paths.ts";
 import { MAX_EDGE, MIN_EDGE, resizeMedia } from "../media/resize.ts";
-import { existingThumbnail } from "../media/thumbnail.ts";
+import { existingThumbnail, THUMB_EDGE } from "../media/thumbnail.ts";
 
 /**
  * `GET /api/media/*` (§12) serves the three directories that hold media
@@ -171,29 +171,48 @@ export async function serveMedia(
 }
 
 /**
- * `GET /api/thumbnails/*` (§12): the 500px WebP of an image or video. It
- * serves what is on disk and never draws: completion, new samples and the
- * boot migration are the only places thumbnails are made (§3.2).
+ * `GET /api/thumbnails/:size/*` (§12): the WebP of an image or video, at the
+ * URL that mirrors its place on disk — `/api/thumbnails/500/outputs/…/01J-0.png`
+ * is `thumbnails/500/outputs/…/01J-0.png.webp`. It serves what is on disk and
+ * never draws: completion, new samples and the boot migration are the only
+ * places thumbnails are made (§3.2).
  *
- * Cached for a year and marked immutable: the media under a stored path
- * never changes, so neither does its thumbnail. The client puts the app's
- * version in the query (`?v=0.1.0`), which the server ignores and the
- * browser's cache does not — so a release that changes how thumbnails are
- * drawn is a new URL rather than a stale picture.
+ * Cached for a year and marked immutable, because the URL names everything
+ * that decides the picture: the media's stored path, which never holds other
+ * bytes, and the size. Another size is another URL, so a browser never shows
+ * a stale thumbnail under a new one.
  *
- * 404 when there is none (sound, no ffmpeg, a file ffmpeg would not read),
- * and that answer is not cached: the client falls back to the media itself.
+ * A size that is not a number is refused like any bad path (400). A number
+ * other than the current size is a 404 — there are no thumbnails of that
+ * size, which a tab left open across an upgrade will ask for. So is media
+ * with no thumbnail (sound, no ffmpeg, a file ffmpeg would not read). A 404
+ * is not cached: the client falls back to the media itself.
  */
 export async function serveThumbnail(
   req: Request,
   paths: DataPaths,
   relative: string,
 ): Promise<Response> {
+  const slash = relative.indexOf("/");
+  const size = slash < 0 ? relative : relative.slice(0, slash);
+  if (!/^[0-9]+$/.test(size)) {
+    throw new MediaPathError(
+      "thumbnail path must start with its size, e.g. /api/thumbnails/" +
+        `${THUMB_EDGE}/outputs/…`,
+    );
+  }
+  const media = slash < 0 ? "" : relative.slice(slash + 1);
   // The same check `/api/media/*` makes, so the two routes accept exactly
   // the same paths; the stored form is what thumbnails are keyed by.
-  resolveMediaPath(paths, relative);
+  resolveMediaPath(paths, media);
+  if (Number(size) !== THUMB_EDGE) {
+    return new Response("no thumbnails of that size", {
+      status: 404,
+      headers: { "cache-control": "no-store" },
+    });
+  }
   const stored = normalize(
-    relative.split("/").map(decodeURIComponent).join("/"),
+    media.split("/").map(decodeURIComponent).join("/"),
   ).replaceAll("\\", "/");
   const path = await existingThumbnail(paths, stored);
   if (path === null) {

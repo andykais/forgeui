@@ -22,7 +22,7 @@ import type { Database } from "../../src/db/sqlite.ts";
 import type { DataPaths } from "../../src/config/paths.ts";
 
 /**
- * Thumbnails (§3.2, §12 `GET /api/thumbnails/*`): a 500px WebP of every
+ * Thumbnails (§3.2, §12 `GET /api/thumbnails/:size/*`): a 500px WebP of every
  * image and video, drawn at completion, for a new sample, and once for
  * everything older by the boot migration — never on request — and cached by
  * the browser for good.
@@ -158,9 +158,14 @@ Deno.test("the thumbnail route refuses what the media route refuses", async () =
   await withTestApp(async (app) => {
     for (
       const path of [
-        "/api/thumbnails/config.yaml",
-        "/api/thumbnails/outputs/../config.yaml",
-        "/api/thumbnails/outputs/%2e%2e/config.yaml",
+        "/api/thumbnails/500/config.yaml",
+        "/api/thumbnails/500/outputs/../config.yaml",
+        "/api/thumbnails/500/outputs/%2e%2e/config.yaml",
+        "/api/thumbnails/500/../config.yaml",
+        // The size comes first, and is a number.
+        "/api/thumbnails/outputs/2026/01/01/a.png",
+        "/api/thumbnails/big/outputs/2026/01/01/a.png",
+        "/api/thumbnails/500",
       ]
     ) {
       const refused = await app.fetch(path);
@@ -168,7 +173,7 @@ Deno.test("the thumbnail route refuses what the media route refuses", async () =
       await refused.body?.cancel();
     }
     const missing = await app.fetch(
-      "/api/thumbnails/outputs/2026/01/01/nope.png",
+      "/api/thumbnails/500/outputs/2026/01/01/nope.png",
     );
     assertEquals(missing.status, 404);
     // Not cached: the client falls back to the media, and asks again later.
@@ -194,7 +199,7 @@ Deno.test({
   fn: async () => {
     await withTestApp(async (app) => {
       const { image } = await importOutputs(app);
-      const response = await app.fetch(`/api/thumbnails/${image}`);
+      const response = await app.fetch(`/api/thumbnails/500/${image}`);
       assertEquals(response.status, 404);
       await response.body?.cancel();
       assert(!await exists(thumbnailPath(app.paths, image)));
@@ -282,7 +287,13 @@ Deno.test({
     const second = await startTestApp({ dataDir });
     try {
       assert(fileMigrationDone(second.db, THUMBNAIL_MIGRATION));
-      const response = await second.fetch(`/api/thumbnails/${image}?v=0.1.0`);
+      // A tab left open across a change of size asks for the old one.
+      const otherSize = await second.fetch(`/api/thumbnails/256/${image}`);
+      assertEquals(otherSize.status, 404);
+      assertEquals(otherSize.headers.get("cache-control"), "no-store");
+      await otherSize.body?.cancel();
+
+      const response = await second.fetch(`/api/thumbnails/500/${image}`);
       assertEquals(response.status, 200);
       assertEquals(response.headers.get("content-type"), "image/webp");
       assertEquals(

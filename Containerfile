@@ -18,10 +18,6 @@ WORKDIR /app/src/frontend
 COPY src/frontend/package.json src/frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY src/frontend/ ./
-# The build bakes the app version into thumbnail URLs, and deno.json is the
-# one place it is written (src/frontend/app-version.ts). After `npm ci`, so a
-# version bump does not reinstall node_modules.
-COPY deno.json /app/deno.json
 RUN npm run build
 
 # ---- stage 2: runtime -------------------------------------------------------

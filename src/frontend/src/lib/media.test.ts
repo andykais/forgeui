@@ -59,12 +59,13 @@ describe("inputMediaUrl", () => {
 });
 
 describe("thumbnailUrl", () => {
-  it("points pictures and clips at their WebP, with the version for the cache", () => {
-    expect(thumbnailUrl("/api/media/outputs/2026/09/13/01J-0.png")).toMatch(
-      /^\/api\/thumbnails\/outputs\/2026\/09\/13\/01J-0\.png\?v=.+$/,
+  it("points pictures and clips at their WebP, under the size, as the folder is laid out", () => {
+    expect(thumbnailUrl("/api/media/outputs/2026/09/13/01J-0.png")).toBe(
+      "/api/thumbnails/500/outputs/2026/09/13/01J-0.png",
     );
-    expect(thumbnailUrl("/api/media/samples/abc/01J.mp4#t=0.1")).toMatch(
-      /^\/api\/thumbnails\/samples\/abc\/01J\.mp4\?v=/,
+    // The poster fragment and any query are the media URL's, not the name.
+    expect(thumbnailUrl("/api/media/samples/abc/01J.mp4#t=0.1")).toBe(
+      "/api/thumbnails/500/samples/abc/01J.mp4",
     );
   });
 

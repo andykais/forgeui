@@ -190,24 +190,3 @@ Deno.test("the container tells huggingface_hub it is offline", async () => {
     );
   }
 });
-
-Deno.test("the frontend stage has deno.json, where the build reads the version", async () => {
-  // `vite build` bakes the version into thumbnail URLs and reads it from
-  // ../../deno.json (src/frontend/app-version.ts). The frontend stage copied
-  // only src/frontend/, and the image failed to build.
-  const root = join(dirname(fromFileUrl(import.meta.url)), "..", "..");
-  const containerfile = await Deno.readTextFile(join(root, "Containerfile"));
-  const stage = containerfile.slice(
-    containerfile.indexOf("AS frontend"),
-    containerfile.indexOf("FROM", containerfile.indexOf("AS frontend")),
-  );
-  const workdir = /^WORKDIR (\S+)$/m.exec(stage)?.[1];
-  assertEquals(workdir, "/app/src/frontend");
-  const copy = stage.indexOf("COPY deno.json /app/deno.json");
-  assertEquals(copy >= 0, true, "the frontend stage does not copy deno.json");
-  assertEquals(
-    copy < stage.indexOf("RUN npm run build"),
-    true,
-    "deno.json is copied after the build that reads it",
-  );
-});

@@ -152,13 +152,23 @@ DESIGN-AUDIO).
   (a job draws its thumbnail before its row exists). So the folder holds
   what the library holds, not everything it ever held: about 2–3% of the
   media it pictures.
+- **Served** at a URL laid out as the folder is:
+  `/api/thumbnails/500/outputs/…/01J-0.png` is
+  `thumbnails/500/outputs/…/01J-0.png.webp`. The client derives it from the
+  media URL, with its own copy of the size, which a test holds equal to the
+  server's. Another size, or a size that is not a number, is a 404 (400).
+- **Cached for good** by the browser (`max-age=31536000, immutable`), which
+  is safe because the URL names everything that decides the picture: the
+  media's stored path, which never holds other bytes, and the size. A
+  change of size is a new URL, so a browser never shows a stale thumbnail
+  under it. No app version is in the URL. It would only matter for a
+  release that redrew thumbnails at the same size (another quality, say),
+  which this layout does not express; if that is ever wanted, the size
+  segment becomes a name for the whole recipe.
 - **In the browser** `immutable` means "never revalidate", not "keep for
   ever": the browser's own cache budget evicts the least recently used.
-  Thumbnails of deleted media and of old releases (another `?v=`) are never
-  asked for again and age out of it.
-- **Cached for good** by the browser (`max-age=31536000, immutable`). The
-  client puts the app version in the query (`?v=0.1.0`), which the server
-  ignores, so a release is a new URL rather than a stale picture.
+  Thumbnails of deleted media and of an old size are never asked for again
+  and age out of it.
 - **Without ffmpeg** the route answers 404 (uncached) and the client draws
   the media itself, as it did before thumbnails.
 
@@ -2363,8 +2373,9 @@ DELETE /api/outputs/:id                 soft delete (sets deleted_at); file remo
 POST /api/outputs/:id/restore           undo within the window (clears deleted_at)
 POST /api/system/free_vram              ask ComfyUI to unload its models (`/free`); a verb, the caller decides when
 GET  /api/media/*                       serves outputs/inputs/samples
-GET  /api/thumbnails/*                  the 500px WebP of the media at the same path (§3.2), as drawn; never draws;
-                                        cached immutable; 404 (no-store) when there is none (sound, no ffmpeg)
+GET  /api/thumbnails/:size/*            the WebP of the media at the same path (§3.2): /api/thumbnails/500/outputs/…;
+                                        never draws; cached immutable; 400 when :size is not a number; 404 (no-store)
+                                        for another size or when there is none (sound, no ffmpeg)
 GET  /api/media/*?max_edge=N             a smaller copy, whole frame, never enlarged (64 ≤ N ≤ 4096): a picture as JPEG,
                                         a video as low-bitrate H.264 MP4 with its sound; audio is served as-is.
                                         Made by ffmpeg per request, not cached; 503 when there is no ffmpeg (DESIGN-AGENT-LOOP §6.3)

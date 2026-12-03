@@ -1,6 +1,5 @@
 import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
-import { appVersion } from "./app-version.ts";
 
 /**
  * The SPA is built into `dist/` and served by the Deno process (§2). In dev
@@ -11,8 +10,6 @@ const backend = process.env.FORGEUI_URL ?? "http://127.0.0.1:7777";
 
 export default defineConfig({
   plugins: [svelte()],
-  // The app version, for thumbnail URLs (`app-version.ts`).
-  define: { __FORGEUI_VERSION__: JSON.stringify(appVersion()) },
   server: {
     port: 5173,
     proxy: {

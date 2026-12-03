@@ -45,18 +45,29 @@ export function waveformUrl(url: string | null | undefined): string | null {
   return url.endsWith(WAVEFORM_SUFFIX) ? url : `${url}${WAVEFORM_SUFFIX}`;
 }
 
-/** The app's version, baked in at build time (`vite.config.ts`). */
-declare const __FORGEUI_VERSION__: string;
+/**
+ * The longer side of a thumbnail, in pixels. It must equal the server's
+ * `THUMB_EDGE` (`src/media/thumbnail.ts`), and a Deno test holds the two
+ * together (`tests/unit/thumbnail_url_test.ts`).
+ */
+export const THUMB_EDGE = 500;
 
 /**
- * The 500px WebP that stands in for an image or video in a grid (§3, §11.5).
+ * The 500px WebP that stands in for an image or video in a grid (§3.2,
+ * §11.5).
  *
  * Derived from the media URL, as the waveform is, so no API shape has to
  * carry a second path: `/api/media/outputs/…/01J-0.png` →
- * `/api/thumbnails/outputs/…/01J-0.png?v=0.1.0`. The server draws one on the
- * first request if completion or the boot backfill has not. The version is
- * there for the browser's cache, which keeps a thumbnail for a year: a
- * release is a new URL. Null for sound (its picture is the waveform) and for
+ * `/api/thumbnails/500/outputs/…/01J-0.png`, the same layout as the folder
+ * it is served from. The server never draws on request — completion, a new
+ * sample and the boot migration do — and answers 404 for one it has not
+ * drawn, which `MediaThumb` falls back from.
+ *
+ * The browser keeps a thumbnail for a year without asking again, which is
+ * safe because the URL names everything that decides the picture: the
+ * media's path, which never holds other bytes, the size, and the format
+ * (the server's `.webp`). Another size is another URL, so nothing stale is
+ * ever shown under it. Null for sound (its picture is the waveform) and for
  * anything that is not one of the app's media URLs.
  */
 const MEDIA_PREFIX = "/api/media/";
@@ -71,10 +82,7 @@ export function thumbnailUrl(url: string | null | undefined): string | null {
   if (!IMAGE_EXTENSIONS.includes(ext) && !VIDEO_EXTENSIONS.includes(ext)) {
     return null;
   }
-  const version = typeof __FORGEUI_VERSION__ === "string" ? __FORGEUI_VERSION__ : "dev";
-  return `/api/thumbnails/${path.slice(MEDIA_PREFIX.length)}?v=${encodeURIComponent(
-    version,
-  )}`;
+  return `/api/thumbnails/${THUMB_EDGE}/${path.slice(MEDIA_PREFIX.length)}`;
 }
 
 /**

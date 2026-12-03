@@ -182,13 +182,9 @@ test("the picker lists a workflow's templates under it, and what one makes says 
   // drawn by that output's 500px thumbnail, not the full-size file (§3.2).
   await page.locator(".workflow-card").click();
   const row = page.locator("[data-workflow-dialog] button.template-option").filter({ hasText: name });
-  const thumbnail = body.outputs[0].media_url.replace(
-    /^\/api\/media\//,
-    "/api/thumbnails/",
-  );
   await expect(row.locator(".template-thumb img")).toHaveAttribute(
     "src",
-    new RegExp(`^${thumbnail.replace(/[.?*+^$()[\]{}|\\]/g, "\\$&")}\\?v=`),
+    body.outputs[0].media_url.replace(/^\/api\/media\//, "/api/thumbnails/500/"),
   );
   await page.keyboard.press("Escape");
 
