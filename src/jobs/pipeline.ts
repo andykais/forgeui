@@ -1007,18 +1007,6 @@ export class JobRunner {
   }
 
   /**
-   * Refuse a job whose model, text encoder, VAE or LoRA is not on disk. The bundled
-   * workflows ship the filenames their source template used, which are not
-   * the filenames on anyone else's machine, and without this the job is
-   * queued and ComfyUI fails somewhere the user has to go digging for. Naming
-   * the param and the value is enough to fix it in the panel.
-   *
-   * Only the params that apply (§4.3). A model on a branch the run has
-   * switched off is not a model the run needs: LTX-2.3 carries a LoRA for its
-   * prompt enhancer, and checking it with the enhancer off refused every
-   * generation over a file that would never have been opened.
-   */
-  /**
    * Refuse a model param that applies (§4.3) but names no file.
    *
    * A workflow can ship a picker empty on purpose, because no one file is
@@ -1027,6 +1015,11 @@ export class JobRunner {
    * changed hands; said here, it names the field to fill. A picker on a
    * branch a switch turns off carries a `when`, so it does not apply and is
    * not asked for.
+   *
+   * Applicability is the manifest's alone. A user workflow with an empty
+   * picker on a branch no output reaches, and no `when` saying so, ran
+   * before (ComfyUI skips nodes no output needs) and is refused now; the fix
+   * is a `when` on that param, not reachability logic here.
    */
   #assertModelsPicked(
     manifest: Manifest,
@@ -1046,6 +1039,18 @@ export class JobRunner {
     }
   }
 
+  /**
+   * Refuse a job whose model, text encoder, VAE or LoRA is not on disk. The bundled
+   * workflows ship the filenames their source template used, which are not
+   * the filenames on anyone else's machine, and without this the job is
+   * queued and ComfyUI fails somewhere the user has to go digging for. Naming
+   * the param and the value is enough to fix it in the panel.
+   *
+   * Only the params that apply (§4.3). A model on a branch the run has
+   * switched off is not a model the run needs: LTX-2.3 carries a LoRA for its
+   * prompt enhancer, and checking it with the enhancer off refused every
+   * generation over a file that would never have been opened.
+   */
   #assertModelsPresent(
     manifest: Manifest,
     values: Record<string, unknown>,
