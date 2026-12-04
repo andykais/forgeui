@@ -7,6 +7,7 @@ export type ScreenName =
   | "gallery"
   | "models"
   | "model"
+  | "downloads"
   | "workflows"
   | "workflow"
   | "templates"
@@ -57,6 +58,9 @@ export function parseRoute(path: string, search: string): Route {
       ? { screen: "template", id: second, path, query }
       : { screen: "templates", id: null, path, query };
   }
+  if (first === "downloads") {
+    return { screen: "downloads", id: null, path, query };
+  }
   if (first === "comfy") return { screen: "comfy", id: null, path, query };
   if (first === "telemetry") {
     return { screen: "telemetry", id: null, path, query };
@@ -104,10 +108,7 @@ export function newTab(url: string): void {
   globalThis.open(url, "_blank", "noopener");
 }
 
-export function navigate(
-  url: string,
-  options: { replace?: boolean } = {},
-): void {
+export function navigate(url: string, options: { replace?: boolean } = {}): void {
   if (url === `${location.pathname}${location.search}`) return;
   apply(url, options.replace ?? false);
 }
@@ -123,16 +124,10 @@ export function setQuery(
     else query.set(key, value);
   }
   const search = query.toString();
-  apply(
-    `${location.pathname}${search ? `?${search}` : ""}`,
-    options.replace ?? true,
-  );
+  apply(`${location.pathname}${search ? `?${search}` : ""}`, options.replace ?? true);
 }
 
-export function href(
-  screen: ScreenName,
-  query?: Record<string, string>,
-): string {
+export function href(screen: ScreenName, query?: Record<string, string>): string {
   const path = screen === "generate" ? "/generate" : `/${screen}`;
   const search = query ? new URLSearchParams(query).toString() : "";
   return `${path}${search ? `?${search}` : ""}`;

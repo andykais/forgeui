@@ -51,7 +51,9 @@ export function parseOverwrite(
   if (words.length === 0) return OVERWRITE_ALL;
   const places = new Set<OverwritePlace>();
   const parts = new Set<OverwritePart>();
-  for (const word of words) {
+  for (const said of words) {
+    // `model` reads as naturally as `models`; both mean the weights.
+    const word = said === "model" ? "models" : said;
     if ((PLACES as readonly string[]).includes(word)) {
       places.add(word as OverwritePlace);
     } else if ((PARTS as readonly string[]).includes(word)) {

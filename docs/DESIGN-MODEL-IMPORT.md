@@ -405,6 +405,14 @@ deno task start                                      # unchanged; still src/main
 
 ### 3.2 Running it again
 
+> **Revised by DESIGN-DOWNLOAD-QUEUE §3.** A second run now fetches the parts
+> the import folder lacks — metadata, samples up to the count asked for,
+> weights — and keeps the ones it has; it asks nothing only when it has them
+> all. A recorded `not-found` and a refused batch still stand in the way; any
+> other failure is tried again. `--overwrite=<part>` replaces a part that is
+> there. What follows is the rule as it was, kept for its reasoning, which
+> still holds for the places and the messages.
+
 *Added after the rest of this document.* Without `--overwrite`, **a checksum
 anywhere in the import folder is left alone** (§5.1): fetched and waiting,
 looked up and not found, imported, or refused by the app. The folder is the

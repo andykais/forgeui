@@ -8,6 +8,7 @@
   import Gallery from "./screens/Gallery.svelte";
   import Models from "./screens/Models.svelte";
   import ModelDetail from "./screens/ModelDetail.svelte";
+  import Downloads from "./screens/Downloads.svelte";
   import Workflows from "./screens/Workflows.svelte";
   import WorkflowDetail from "./screens/WorkflowDetail.svelte";
   import Templates from "./screens/Templates.svelte";
@@ -47,6 +48,8 @@
       <Models />
     {:else if screen === "model" && router.current.id}
       <ModelDetail id={router.current.id} />
+    {:else if screen === "downloads"}
+      <Downloads />
     {:else if screen === "workflows"}
       <Workflows />
     {:else if screen === "workflow" && router.current.id}

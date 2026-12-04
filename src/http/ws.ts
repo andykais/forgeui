@@ -12,7 +12,9 @@ export interface WsEvent {
     | "system_status"
     /** The model library's two background passes (§8.1). */
     | "rescan_progress"
-    | "hashing_progress";
+    | "hashing_progress"
+    /** The download queue changed: what `GET /api/downloads` answers. */
+    | "downloads";
   data: unknown;
 }
 

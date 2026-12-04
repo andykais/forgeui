@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { seedDownloads } from "./seed-downloads.ts";
 
 /**
  * The visual QA walk: every screen, and the states of it worth looking at,
@@ -695,6 +696,41 @@ test("MOSS-Image", async ({ page }) => {
   );
 });
 
+test("Downloads", async ({ page }) => {
+  watchConsole(page);
+  const group = "Downloads";
+  await shot(page, group, "Empty", "Nothing queued: how to start a worker.", async () => {
+    await connected(page, "/downloads");
+    await expect(page.getByText("No downloads queued.")).toBeVisible();
+  });
+  // Every state at once, written the way the app and `forge models --queue`
+  // write the folder; the running row's heartbeat is fresh for a minute.
+  const dataDir = process.env.FORGEUI_E2E_DATA_DIR ??
+    join(dirname(fileURLToPath(import.meta.url)), ".tmp-qa-data");
+  seedDownloads(dataDir);
+  await shot(page, group, "Queue", "Running, pending, failed (with why), interrupted; done hidden.", async () => {
+    await connected(page, "/downloads");
+    await expect(page.getByText("weights 40%")).toBeVisible();
+  });
+  await shot(page, group, "Show done", "Finished rows too: the model each fetched, waiting for import.", async () => {
+    await page.getByLabel(/show done/).check();
+    await expect(page.getByText("CyberRealistic · v9.0")).toBeVisible();
+  });
+  await shot(page, group, "Logs", "A run's log, one tab per run.", async () => {
+    await page.locator("tr", { hasText: "CyberRealistic" }).getByRole("button", { name: "Logs" }).click();
+    await expect(page.locator("pre.log")).toContainText("wrote");
+  });
+  await shot(page, group, "Added to top", "Ctrl-free: two buttons. One added, one already queued, one not a link.", async () => {
+    await page.locator("tr", { hasText: "CyberRealistic" }).getByRole("button", { name: "Logs" }).click();
+    await page.getByLabel("Links to queue").fill(
+      "https://civitai.red/models/77777?modelVersionId=88888\n" +
+        "https://civitai.red/models/4201?modelVersionId=130072\nnot a link",
+    );
+    await page.getByRole("button", { name: /Add to top/ }).click();
+    await expect(page.getByText(/already queued/)).toBeVisible();
+  });
+});
+
 test("ComfyUI, Telemetry, Settings", async ({ page }) => {
   watchConsole(page);
   // Loaded directly rather than through the rail: a bare /comfy is the app's
@@ -760,6 +796,7 @@ test("half a screen", async ({ page }) => {
     ["Generate", "/generate"],
     ["Gallery", "/gallery"],
     ["Models", "/models"],
+    ["Downloads", "/downloads"],
     ["Workflows", "/workflows"],
     ["Templates", "/templates"],
     ["Telemetry", "/telemetry"],
