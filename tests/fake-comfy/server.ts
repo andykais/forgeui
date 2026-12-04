@@ -581,7 +581,31 @@ export class FakeComfy {
       .finally(markFinished);
 
     this.#broadcastStatus();
-    return Response.json({ prompt_id, number: run.number, node_errors: {} });
+    return Response.json({
+      prompt_id,
+      number: run.number,
+      node_errors: this.#partialRefusal(run),
+    });
+  }
+
+  /** The `node_errors` a partly accepted prompt is answered with. */
+  #partialRefusal(run: Run): Record<string, unknown> {
+    const partial = run.scenario.partial;
+    if (!partial) return {};
+    const id = this.#resolve(run, partial.node);
+    if (id === null) return {};
+    return {
+      [id]: {
+        errors: [{
+          type: partial.type,
+          message: partial.message,
+          details: partial.details ?? "",
+          extra_info: {},
+        }],
+        dependent_outputs: [id],
+        class_type: run.graph[id]?.class_type ?? "",
+      },
+    };
   }
 
   #promptError(

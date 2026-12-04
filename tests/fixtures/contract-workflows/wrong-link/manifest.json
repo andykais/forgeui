@@ -1,0 +1,22 @@
+{
+  "id": "wrong-link",
+  "name": "Wrong link type",
+  "family": null,
+  "kind": "image",
+  "description": "VAEDecode's samples are wired to the checkpoint's MODEL output.",
+  "params": [
+    {
+      "key": "prompt",
+      "label": "Prompt",
+      "type": "text",
+      "required": true,
+      "bind": "2.text"
+    }
+  ],
+  "outputs": [
+    {
+      "node": "7",
+      "kind": "image"
+    }
+  ]
+}

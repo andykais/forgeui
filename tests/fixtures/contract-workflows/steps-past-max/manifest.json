@@ -1,0 +1,30 @@
+{
+  "id": "steps-past-max",
+  "name": "Steps past the node's max",
+  "family": null,
+  "kind": "image",
+  "description": "The manifest lets steps go to 20000; KSampler stops at 10000.",
+  "params": [
+    {
+      "key": "prompt",
+      "label": "Prompt",
+      "type": "text",
+      "required": true,
+      "bind": "2.text"
+    },
+    {
+      "key": "steps",
+      "label": "Steps",
+      "type": "int",
+      "min": 1,
+      "max": 20000,
+      "bind": "5.steps"
+    }
+  ],
+  "outputs": [
+    {
+      "node": "7",
+      "kind": "image"
+    }
+  ]
+}

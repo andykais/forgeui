@@ -160,9 +160,31 @@ export class ComfyClient {
     const body = await response.json() as {
       prompt_id?: string;
       number?: number;
+      node_errors?: unknown;
     };
     if (!body.prompt_id) {
       throw new ComfyHttpError(200, "/prompt: no prompt_id in the reply", body);
+    }
+    // A graph with several output nodes, some of which fail, is answered 200:
+    // ComfyUI queues the outputs that validate and lists the rest here. Half
+    // a graph is not what was asked for, so take it back out and refuse it
+    // the way a 400 is refused.
+    const nodeErrors = typeof body.node_errors === "object" &&
+        body.node_errors !== null && !Array.isArray(body.node_errors)
+      ? body.node_errors as Record<string, unknown>
+      : {};
+    if (Object.keys(nodeErrors).length > 0) {
+      await this.deleteQueued([body.prompt_id]).catch(() => {});
+      await this.interrupt(body.prompt_id).catch(() => {});
+      throw new ComfyHttpError(
+        200,
+        withNodeErrors(
+          "Prompt outputs failed validation; ComfyUI queued only the rest",
+          nodeErrors,
+        ),
+        body,
+        nodeErrors,
+      );
     }
     return { prompt_id: body.prompt_id, number: body.number ?? 0 };
   }

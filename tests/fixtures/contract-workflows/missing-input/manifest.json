@@ -1,0 +1,22 @@
+{
+  "id": "missing-input",
+  "name": "Missing required input",
+  "family": null,
+  "kind": "image",
+  "description": "KSampler has no negative conditioning.",
+  "params": [
+    {
+      "key": "prompt",
+      "label": "Prompt",
+      "type": "text",
+      "required": true,
+      "bind": "2.text"
+    }
+  ],
+  "outputs": [
+    {
+      "node": "7",
+      "kind": "image"
+    }
+  ]
+}

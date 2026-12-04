@@ -309,6 +309,7 @@ export class JobRunner {
     const coerced = coerceParams(workflow.manifest, params).values;
     const values = this.#canonicalModels(workflow.manifest, coerced);
     try {
+      this.#assertModelsPicked(workflow.manifest, values);
       this.#assertModelsPresent(workflow.manifest, values);
       this.#assertMasksFit(workflow.manifest, values);
       this.#assertNoRuntimeDownloads(workflow.apiGraph);
@@ -1003,6 +1004,39 @@ export class JobRunner {
       out[param.key] = canonical(value, modelClass);
     }
     return out;
+  }
+
+  /**
+   * Refuse a model param that applies (§4.3) but names no file.
+   *
+   * A workflow can ship a picker empty on purpose, because no one file is
+   * right for everyone: the img2img upscale model is the case. Left empty
+   * where the run reads it, ComfyUI refuses the graph after the GPU has
+   * changed hands; said here, it names the field to fill. A picker on a
+   * branch a switch turns off carries a `when`, so it does not apply and is
+   * not asked for.
+   *
+   * Applicability is the manifest's alone. A user workflow with an empty
+   * picker on a branch no output reaches, and no `when` saying so, ran
+   * before (ComfyUI skips nodes no output needs) and is refused now; the fix
+   * is a `when` on that param, not reachability logic here.
+   */
+  #assertModelsPicked(
+    manifest: Manifest,
+    values: Record<string, unknown>,
+  ): void {
+    const unpicked = applicableParams(manifest, values).filter((param) =>
+      (param.type === "model" || param.type === "text_encoder" ||
+        param.type === "vae") &&
+      (typeof values[param.key] !== "string" || values[param.key] === "")
+    );
+    if (unpicked.length > 0) {
+      throw new JobRequestError(
+        `no model picked for ${
+          unpicked.map((param) => param.label ?? param.key).join(", ")
+        }. Pick one, or turn off the setting that needs it.`,
+      );
+    }
   }
 
   /**
