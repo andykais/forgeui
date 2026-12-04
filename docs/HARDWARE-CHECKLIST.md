@@ -39,6 +39,15 @@ with empty `node_errors`. What the runs do afterwards, failing at the first
 loader, is never asserted on. It does not prove that a model loads or that its tensors
 fit together; only weights can.
 
+`tests/contract/negative_graphs_test.ts`, in the same task, shows that check
+can fail. Five user workflows in `tests/fixtures/contract-workflows/` are
+each broken one way: an enum option the node lacks, a link of the wrong
+type, a missing required input, a manifest range past the node's max, and a
+broken save beside a preview that validates, which ComfyUI answers with a
+200 and `node_errors`. They go through the same build-and-post code
+(`tests/contract/graphs.ts`), each must be refused at the right node for the
+right reason, and every other variant of each must still pass.
+
 **`deno task test:comfy`** — `tests/contract/comfy_test.ts` asserts the
 assumptions `tests/fake-comfy/` is built on, one test per assumption, so a
 failure names the thing the fake got wrong:

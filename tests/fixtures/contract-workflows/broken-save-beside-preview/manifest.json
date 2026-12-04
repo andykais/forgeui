@@ -1,0 +1,22 @@
+{
+  "id": "broken-save-beside-preview",
+  "name": "Broken save beside a good preview",
+  "family": null,
+  "kind": "image",
+  "description": "Two output nodes: the preview validates, the save is wired to a LATENT.",
+  "params": [
+    {
+      "key": "prompt",
+      "label": "Prompt",
+      "type": "text",
+      "required": true,
+      "bind": "2.text"
+    }
+  ],
+  "outputs": [
+    {
+      "node": "7",
+      "kind": "image"
+    }
+  ]
+}

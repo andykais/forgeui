@@ -309,6 +309,7 @@ export class JobRunner {
     const coerced = coerceParams(workflow.manifest, params).values;
     const values = this.#canonicalModels(workflow.manifest, coerced);
     try {
+      this.#assertModelsPicked(workflow.manifest, values);
       this.#assertModelsPresent(workflow.manifest, values);
       this.#assertMasksFit(workflow.manifest, values);
       this.#assertNoRuntimeDownloads(workflow.apiGraph);
@@ -1017,6 +1018,34 @@ export class JobRunner {
    * prompt enhancer, and checking it with the enhancer off refused every
    * generation over a file that would never have been opened.
    */
+  /**
+   * Refuse a model param that applies (§4.3) but names no file.
+   *
+   * A workflow can ship a picker empty on purpose, because no one file is
+   * right for everyone: the img2img upscale model is the case. Left empty
+   * where the run reads it, ComfyUI refuses the graph after the GPU has
+   * changed hands; said here, it names the field to fill. A picker on a
+   * branch a switch turns off carries a `when`, so it does not apply and is
+   * not asked for.
+   */
+  #assertModelsPicked(
+    manifest: Manifest,
+    values: Record<string, unknown>,
+  ): void {
+    const unpicked = applicableParams(manifest, values).filter((param) =>
+      (param.type === "model" || param.type === "text_encoder" ||
+        param.type === "vae") &&
+      (typeof values[param.key] !== "string" || values[param.key] === "")
+    );
+    if (unpicked.length > 0) {
+      throw new JobRequestError(
+        `no model picked for ${
+          unpicked.map((param) => param.label ?? param.key).join(", ")
+        }. Pick one, or turn off the setting that needs it.`,
+      );
+    }
+  }
+
   #assertModelsPresent(
     manifest: Manifest,
     values: Record<string, unknown>,

@@ -1,0 +1,32 @@
+{
+  "id": "bad-enum",
+  "name": "Bad enum option",
+  "family": null,
+  "kind": "image",
+  "description": "An enum offers a sampler ComfyUI does not have.",
+  "params": [
+    {
+      "key": "prompt",
+      "label": "Prompt",
+      "type": "text",
+      "required": true,
+      "bind": "2.text"
+    },
+    {
+      "key": "sampler",
+      "label": "Sampler",
+      "type": "enum",
+      "options": [
+        "euler",
+        "eulr"
+      ],
+      "bind": "5.sampler_name"
+    }
+  ],
+  "outputs": [
+    {
+      "node": "7",
+      "kind": "image"
+    }
+  ]
+}

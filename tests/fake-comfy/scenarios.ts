@@ -35,10 +35,25 @@ export type Step =
   /** Stop replaying and leave the prompt unfinished, as if the process died. */
   | { kind: "die" };
 
+/** One node's reason in a `/prompt` reply, as ComfyUI words it. */
+export interface PartialRefusal {
+  node: NodeRef;
+  type: string;
+  message: string;
+  details?: string;
+}
+
 export interface Scenario {
   name: string;
   /** Keep the prompt in `queue_pending` until this gate opens. */
   hold?: string;
+  /**
+   * Answer `/prompt` with a 200 that still carries this node's error in
+   * `node_errors`. That is what ComfyUI does with a graph of several output
+   * nodes when only some fail: it queues the ones that validate and reports
+   * the rest, so "200" alone does not mean "accepted".
+   */
+  partial?: PartialRefusal;
   steps: Step[];
 }
 
@@ -50,6 +65,7 @@ export const SCENARIO_NAMES = [
   "cancel-while-running",
   "ws-reconnect",
   "death-before-executed",
+  "partly-accepted",
 ] as const;
 
 export type ScenarioName = typeof SCENARIO_NAMES[number];
@@ -149,6 +165,22 @@ export const SCENARIOS: Record<ScenarioName, Scenario> = {
       { kind: "progress", node: sampler, value: 1, max: 4 },
       { kind: "die" },
     ],
+  },
+
+  /**
+   * The save node is refused and the rest is queued, held there so a test
+   * can see whether the app takes it back out.
+   */
+  "partly-accepted": {
+    name: "partly-accepted",
+    hold: "start",
+    partial: {
+      node: { save: 0 },
+      type: "return_type_mismatch",
+      message: "Return type mismatch between linked nodes",
+      details: "images, received_type(LATENT) mismatch input_type(IMAGE)",
+    },
+    steps: successSteps,
   },
 };
 

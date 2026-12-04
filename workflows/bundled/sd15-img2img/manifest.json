@@ -100,7 +100,11 @@
         "class": "upscale"
       },
       "advanced": true,
-      "description": "Which upscale model to scale with. Pick one before turning \"Use an upscale model\" on; it needs a file in `upscale_models/`.",
+      "description": "Which upscale model to scale with. It needs a file in `upscale_models/`.",
+      "when": {
+        "param": "use_upscale_model",
+        "is": true
+      },
       "bind": "27.model_name"
     },
     {

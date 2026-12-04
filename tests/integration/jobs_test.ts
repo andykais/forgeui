@@ -10,6 +10,7 @@ import {
 import { parseSidecar, type Sidecar } from "../../src/jobs/sidecar.ts";
 import type { JobRow, OutputRow, Progress } from "../../src/db/queries.ts";
 import type { ApiGraph } from "../../src/workflows/types.ts";
+import { tinyPng } from "../fixtures/png.ts";
 
 interface JobResponse extends Omit<JobRow, "params" | "api_graph"> {
   params: Record<string, unknown>;
@@ -600,6 +601,91 @@ Deno.test("ComfyUI refusing a graph fails the job and says why", async () => {
     assertEquals(failed.error?.node_id, KREA2_SAMPLER);
     assertEquals(failed.error?.node_type, "SuperCustomSampler");
     assert(KREA2_SAMPLER in (failed.error?.node_errors ?? {}));
+  }, { comfy: true });
+});
+
+/**
+ * ComfyUI answers 200 to a graph with several output nodes when only some of
+ * them fail: it queues the ones that pass and lists the rest in
+ * `node_errors`. moss-image-layout is such a graph (`CreateBoundingBoxes` is
+ * an output node too). The run would come back with half its outputs, or
+ * none, and no word of why, so a 200 with errors is a refusal like any other.
+ */
+Deno.test("a graph ComfyUI only partly accepts fails the job, and nothing of it stays queued", async () => {
+  await withTestApp(async (app) => {
+    app.fake!.setScenario("partly-accepted");
+    const response = await app.fetch("/api/jobs", {
+      method: "POST",
+      body: JSON.stringify({
+        workflow_id: "krea2",
+        params: { prompt: PROMPT },
+      }),
+    });
+    assertEquals(response.status, 502);
+    const body = await response.json() as {
+      error: { code: string; message: string };
+      node_errors: Record<string, unknown>;
+      job: JobRow;
+    };
+    assertEquals(body.error.code, "comfy_rejected");
+    assert(KREA2_SAVE in body.node_errors);
+    assertStringIncludes(
+      body.error.message,
+      `- node "${KREA2_SAVE}" (SaveImage): Return type mismatch between linked nodes`,
+    );
+
+    const failed = await job(app, body.job.id);
+    assertEquals(failed.status, "failed");
+    assertEquals(failed.error?.type, "submit_failed");
+    assertEquals(failed.error?.node_id, KREA2_SAVE);
+    // What ComfyUI did queue is taken back out, so it never runs for a job
+    // that has already failed.
+    assertEquals(await app.fake!.waitForPrompt(failed.prompt_id!), "deleted");
+  }, { comfy: true });
+});
+
+/**
+ * An img2img workflow's "Use an upscale model" with no upscale model picked.
+ * The model param is empty by design (no file is right for everyone), so
+ * checking only the names that are set let it through, and ComfyUI refused
+ * the graph after the GPU had changed hands. ForgeUI says so first, naming
+ * the field.
+ */
+Deno.test("an upscale model switched on but not picked is refused before ComfyUI sees it", async () => {
+  await withTestApp(async (app) => {
+    const form = new FormData();
+    form.set(
+      "file",
+      new File(
+        [tinyPng({ width: 64, height: 64 }).buffer as ArrayBuffer],
+        "in.png",
+      ),
+    );
+    const input = await app.json<{ filename: string }>("/api/inputs", {
+      method: "POST",
+      body: form,
+    });
+    const send = (params: Record<string, unknown>) =>
+      app.fetch("/api/jobs", {
+        method: "POST",
+        body: JSON.stringify({
+          workflow_id: "sd15-img2img",
+          params: { image: input.filename, ...params },
+        }),
+      });
+
+    const refused = await send({ use_upscale_model: true });
+    assertEquals(refused.status, 400);
+    assertStringIncludes(
+      (await refused.json() as { error: { message: string } }).error.message,
+      "Upscale model",
+    );
+    assertEquals(app.fake!.prompts.length, 0);
+
+    // Off, the empty field is nobody's business: that branch never runs.
+    const off = await send({ use_upscale_model: false });
+    assertEquals(off.status, 201);
+    await off.body?.cancel();
   }, { comfy: true });
 });
 
