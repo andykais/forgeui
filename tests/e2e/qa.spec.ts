@@ -685,8 +685,12 @@ test("MOSS-Image", async ({ page }) => {
     /^MOSS-Image \(img2img\)/,
     "img2img",
     "The family img2img shape: image, creativity, scale, prompt, negative.",
-    "The upscale-model path and the sampling set.",
+    "The upscale-model switch (off, so no picker) and the sampling set.",
   );
+  await shot(page, group, "img2img, upscale model on", "Ticked, the upscale-model picker appears, empty: generating asks for a file.", async () => {
+    await page.locator('[data-param="use_upscale_model"] input[type="checkbox"]').check();
+    await page.locator('[data-param="upscale_model"]').scrollIntoViewIfNeeded();
+  });
   await panel(
     /^MOSS-Image \(inpaint\)/,
     "Inpaint",
