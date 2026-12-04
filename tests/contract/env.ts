@@ -20,6 +20,11 @@ export const INPUT_DIR = Deno.env.get("FORGEUI_COMFY_INPUT_DIR");
 export const DATA_DIR = Deno.env.get("FORGEUI_COMFY_DATA_DIR");
 /** The ComfyUI install, for its model folders. */
 export const COMFY_DIR = Deno.env.get("FORGEUI_COMFY_DIR");
+/**
+ * A folder ComfyUI lists under every model key, for zero-byte stand-ins
+ * (`scripts/with_comfy.ts`); enables the bundled-graph check.
+ */
+export const PLACEHOLDER_DIR = Deno.env.get("FORGEUI_COMFY_PLACEHOLDER_DIR");
 /** A checkpoint filename as ComfyUI lists it; enables the sampler tests. */
 export const CHECKPOINT = Deno.env.get("FORGEUI_COMFY_CKPT");
 
@@ -28,6 +33,8 @@ export interface ContractTestOptions {
   sampler?: boolean;
   /** Boots the app, so it also needs the shared data dir. */
   app?: boolean;
+  /** Writes stand-in model and input files, so it needs both folders. */
+  placeholders?: boolean;
 }
 
 export function contractTest(
@@ -38,6 +45,8 @@ export function contractTest(
   const missing = COMFY_URL === undefined ||
     (options.sampler === true && CHECKPOINT === undefined) ||
     (options.app === true &&
-      (DATA_DIR === undefined || COMFY_DIR === undefined));
+      (DATA_DIR === undefined || COMFY_DIR === undefined)) ||
+    (options.placeholders === true &&
+      (PLACEHOLDER_DIR === undefined || INPUT_DIR === undefined));
   Deno.test({ name, ignore: missing, fn });
 }

@@ -73,6 +73,8 @@ UPDATE_GOLDEN=1 deno task test       # accept new golden files, never silently
 deno task comfy:setup                # once: a pinned ComfyUI, CPU torch, SD 1.5
 deno task comfy:serve                # run that ComfyUI in the foreground
 deno task test:comfy                 # §14.1 contract check + the app-level run
+deno task test:comfy:graphs          # every bundled workflow validated by real ComfyUI (no weights;
+                                     #   FORGEUI_COMFY_CHECKPOINT=0 deno task comfy:setup skips SD 1.5)
 deno task test:e2e:comfy             # the browser half, including the editor
 
 deno task qa                         # every screen and state as one HTML contact sheet
@@ -134,7 +136,9 @@ ignored unless `FORGEUI_COMFY_URL` is set, so `deno task test` still needs
 nothing. `scripts/with_comfy.ts` sets that (and the rest of
 `tests/contract/env.ts`) by starting the ComfyUI `scripts/setup-comfy.sh`
 provisioned. When the contract check disagrees with the fake, the fake is what
-changes.
+changes. CI runs them in a `comfy` job of their own, in parallel with `test`:
+`test:comfy:graphs` without weights on every pull request, and the whole of
+`test:comfy` (which includes it) with SD 1.5 on main.
 
 `sd15` is the one bundled workflow that can actually run: its weights are a
 download rather than a choice, so it is what the contract check generates with.

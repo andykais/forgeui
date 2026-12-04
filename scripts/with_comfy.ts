@@ -14,6 +14,12 @@
  * It hands the command a data directory laid out like `<appdata>` (§3) whose
  * `staging/` is ComfyUI's `--output-directory`, which is what lets a test
  * boot the app on it and watch a real generation land.
+ *
+ * It also registers one empty folder under every model key this ComfyUI
+ * knows (`FORGEUI_COMFY_PLACEHOLDER_DIR`). A zero-byte file dropped there
+ * passes ComfyUI's model check for any loader, which is all
+ * `tests/contract/bundled_graphs_test.ts` needs: ComfyUI validates a graph
+ * before it opens a single file.
  */
 
 import { join } from "@std/path";
@@ -62,6 +68,66 @@ function checkpoints(comfyDir: string): string[] {
     // No checkpoints; the sampler tests will be skipped.
   }
   return names.sort();
+}
+
+/**
+ * Every model folder key this ComfyUI has, asked of ComfyUI itself so a
+ * loader added in a later release is covered without a list kept here.
+ * `custom_nodes` is left out: it is where ComfyUI imports code from.
+ */
+async function modelFolderKeys(
+  python: string,
+  comfyDir: string,
+): Promise<string[]> {
+  const output = await new Deno.Command(python, {
+    args: [
+      "-c",
+      "import json, folder_paths; " +
+      "print(json.dumps(list(folder_paths.folder_names_and_paths)))",
+    ],
+    cwd: comfyDir,
+    stdout: "piped",
+    stderr: "piped",
+  }).output();
+  if (!output.success) {
+    throw new Error(
+      `could not list ComfyUI's model folders: ${
+        new TextDecoder().decode(output.stderr)
+      }`,
+    );
+  }
+  const keys = JSON.parse(new TextDecoder().decode(output.stdout)) as string[];
+  return keys.filter((key) => key !== "custom_nodes");
+}
+
+/**
+ * The model folder keys the running server has, which unlike
+ * {@link modelFolderKeys} includes any a node pack registers as it loads.
+ * ComfyUI reads `--extra-model-paths-config` before it imports custom nodes,
+ * so a pack's key can only be learned from a server that has started.
+ */
+async function serverModelFolderKeys(url: string): Promise<string[]> {
+  const response = await fetch(`${url}/models`);
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`GET ${url}/models answered ${response.status}`);
+  }
+  const keys = await response.json() as string[];
+  return keys.filter((key) => key !== "custom_nodes");
+}
+
+/** A second extra_model_paths.yaml: the placeholder folder under every key. */
+async function writePlaceholderPaths(
+  file: string,
+  dir: string,
+  keys: string[],
+): Promise<void> {
+  const lines = [
+    "forgeui_placeholders:",
+    `  base_path: ${JSON.stringify(dir)}`,
+    ...keys.map((key) => `  ${key}: .`),
+  ];
+  await Deno.writeTextFile(file, lines.join("\n") + "\n");
 }
 
 async function freePort(): Promise<number> {
@@ -140,6 +206,20 @@ async function main(): Promise<number> {
   const paths = dataPaths(dataDir);
   await ensureDataDirs(paths);
 
+  const placeholderDir = join(dataDir, "placeholder-models");
+  await Deno.mkdir(placeholderDir, { recursive: true });
+  const placeholderPaths = join(dataDir, "placeholder_model_paths.yaml");
+  const placeholderKeys = new Set(await modelFolderKeys(python, comfyDir));
+  await writePlaceholderPaths(placeholderPaths, placeholderDir, [
+    ...placeholderKeys,
+  ]);
+
+  // Nothing under test may fetch weights. The Containerfile sets the same
+  // two; huggingface_hub and transformers honour them, so a node that reaches
+  // for the Hub fails at once instead of downloading gigabytes in CI.
+  Deno.env.set("HF_HUB_OFFLINE", "1");
+  Deno.env.set("TRANSFORMERS_OFFLINE", "1");
+
   const port = await freePort();
   const config = defaultConfig();
   config.comfy.path = comfyDir;
@@ -147,7 +227,13 @@ async function main(): Promise<number> {
   config.comfy.url = `http://127.0.0.1:${port}`;
   // --cpu so this runs anywhere; previews so the binary frame layout is
   // exercised, which is not on by default.
-  config.comfy.extra_args = ["--cpu", "--preview-method", "auto"];
+  config.comfy.extra_args = [
+    "--cpu",
+    "--preview-method",
+    "auto",
+    "--extra-model-paths-config",
+    placeholderPaths,
+  ];
   config.model_folders = {
     checkpoints: [join(comfyDir, "models", "checkpoints")],
     loras: [join(comfyDir, "models", "loras")],
@@ -159,14 +245,16 @@ async function main(): Promise<number> {
   const log = await Deno.open(logPath, { create: true, write: true });
   const encoder = new TextEncoder();
   const tail: string[] = [];
-  const comfy = ComfyProcess.start({
-    launch,
-    onLine: (line) => {
-      log.writeSync(encoder.encode(`${line}\n`));
-      tail.push(line);
-      if (tail.length > 40) tail.shift();
-    },
-  });
+  const start = () =>
+    ComfyProcess.start({
+      launch,
+      onLine: (line) => {
+        log.writeSync(encoder.encode(`${line}\n`));
+        tail.push(line);
+        if (tail.length > 40) tail.shift();
+      },
+    });
+  let comfy = start();
 
   console.log(
     `ComfyUI ${launch.command} (pid ${comfy.pid}) → ${config.comfy.url}`,
@@ -181,6 +269,31 @@ async function main(): Promise<number> {
       Date.now() + READY_TIMEOUT_MS,
       () => comfy.running,
     );
+
+    // A node pack can register a model folder of its own as it loads, after
+    // the placeholder yaml was read. Add any such key and restart once, so
+    // the cost is paid only when a pack actually brings one. A pack that
+    // replaces a key's entry outright, rather than adding a path to it,
+    // would still drop the placeholder; none does today.
+    const added = (await serverModelFolderKeys(config.comfy.url))
+      .filter((key) => !placeholderKeys.has(key));
+    if (added.length > 0) {
+      console.log(
+        `  node packs added model folders ${added.join(", ")}; restarting`,
+      );
+      for (const key of added) placeholderKeys.add(key);
+      await writePlaceholderPaths(placeholderPaths, placeholderDir, [
+        ...placeholderKeys,
+      ]);
+      await comfy.stop();
+      comfy = start();
+      await waitUntilReady(
+        config.comfy.url,
+        Date.now() + READY_TIMEOUT_MS,
+        () => comfy.running,
+      );
+    }
+
     const found = checkpoints(comfyDir);
     console.log(
       `  ready, ${found.length} checkpoint${found.length === 1 ? "" : "s"}${
@@ -195,6 +308,7 @@ async function main(): Promise<number> {
       FORGEUI_COMFY_INPUT_DIR: paths.comfyInput,
       FORGEUI_COMFY_DATA_DIR: dataDir,
       FORGEUI_COMFY_DIR: comfyDir,
+      FORGEUI_COMFY_PLACEHOLDER_DIR: placeholderDir,
       ...(found[0] ? { FORGEUI_COMFY_CKPT: found[0] } : {}),
     };
 
