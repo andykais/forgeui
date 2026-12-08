@@ -73,6 +73,8 @@ export interface DownloadOptions {
   paid?: { access: PaidAccess | null; page: string | null };
   timeoutMs: number;
   say?: (line: string) => void;
+  /** Bytes written so far and the size the server gave (0 if none). */
+  onProgress?: (done: number, total: number) => void;
   fetch?: typeof globalThis.fetch;
 }
 
@@ -163,6 +165,7 @@ export async function downloadFile(
       "SHA-256",
       writeThrough(response.body, file, (chunk) => {
         written += chunk;
+        options.onProgress?.(written, expected);
         // A line every 64 MB: enough to show it is alive, few enough that a
         // 6 GB download does not scroll the terminal away.
         if (written - announced < 64 << 20) return;

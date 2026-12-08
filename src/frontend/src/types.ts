@@ -827,3 +827,53 @@ export interface Lineage {
   parents: LineageNode[];
   children: LineageNode[];
 }
+
+/** A download queue entry's state (DESIGN-DOWNLOAD-QUEUE §5). */
+export type DownloadStatus =
+  "pending" | "running" | "succeeded" | "skipped" | "failed" | "interrupted";
+
+/** One `forge models --queue` run, as its `run.json` records it. */
+export interface DownloadRun {
+  id: string;
+  attempt: number;
+  started_at: string;
+  updated_at: string;
+  finished_at: string | null;
+  status: "running" | "succeeded" | "skipped" | "failed";
+  command: string;
+  host: string;
+  pid: number;
+  progress: { stage: string; done: number; total: number } | null;
+  result: {
+    sha256: string | null;
+    display_name: string | null;
+    fetched: string[];
+    kept: string[];
+    note: string | null;
+  } | null;
+  failure: string | null;
+  reason: string | null;
+}
+
+export interface DownloadEntry {
+  id: string;
+  url: string;
+  added_at: string;
+  order: string;
+  attempt: number;
+  status: DownloadStatus;
+  latest: DownloadRun | null;
+  runs: number;
+  model: { hash: string; name: string | null; imported: boolean } | null;
+}
+
+export interface DownloadsList {
+  entries: DownloadEntry[];
+  counts: Record<DownloadStatus, number>;
+}
+
+export interface DownloadsAdded {
+  added: DownloadEntry[];
+  duplicates: { url: string; id: string }[];
+  invalid: string[];
+}

@@ -4,6 +4,7 @@
   import Images from "@lucide/svelte/icons/images";
   import Brain from "@lucide/svelte/icons/brain";
   import Workflow from "@lucide/svelte/icons/workflow";
+  import Download from "@lucide/svelte/icons/download";
   import LayoutTemplate from "@lucide/svelte/icons/layout-template";
   import Server from "@lucide/svelte/icons/server";
   import Activity from "@lucide/svelte/icons/activity";
@@ -27,6 +28,7 @@
     { screen: "generate", label: "Generate", icon: WandSparkles, href: "/generate" },
     { screen: "gallery", label: "Gallery", icon: Images, href: "/gallery" },
     { screen: "models", label: "Models", icon: Brain, href: "/models" },
+    { screen: "downloads", label: "Downloads", icon: Download, href: "/downloads" },
     { screen: "workflows", label: "Workflows", icon: Workflow, href: "/workflows" },
     {
       screen: "templates",

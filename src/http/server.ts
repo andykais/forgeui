@@ -62,6 +62,8 @@ import { systemRoutes } from "./routes/system.ts";
 import { telemetryRoutes } from "./routes/telemetry.ts";
 import { workflowRoutes } from "./routes/workflows.ts";
 import { templateRoutes } from "./routes/templates.ts";
+import { downloadRoutes } from "./routes/downloads.ts";
+import type { DownloadsService } from "../downloads/service.ts";
 import {
   TemplateConflictError,
   TemplateError,
@@ -85,6 +87,8 @@ export interface AppContext {
   hub: WsHub;
   /** The health log of §7.1; its own database, never `app.db`. */
   telemetry: TelemetryStore;
+  /** The download queue `forge models --queue` drains (DESIGN-DOWNLOAD-QUEUE). */
+  downloads: DownloadsService;
 }
 
 export interface RouteMatch {
@@ -121,6 +125,7 @@ export function routeTable(ctx: AppContext): Route[] {
     ...systemRoutes(ctx),
     ...telemetryRoutes(ctx),
     ...maintenanceRoutes(ctx),
+    ...downloadRoutes(ctx),
   ];
 }
 

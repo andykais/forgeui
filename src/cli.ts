@@ -24,6 +24,7 @@ import { DownloadError } from "./cli/download.ts";
 import { HuggingFaceUrlError } from "./models/huggingface.ts";
 import { TensorArtUrlError } from "./models/tensorart.ts";
 import { OverwriteError, parseOverwrite } from "./cli/overwrite.ts";
+import { parseQueueFilter, QueueUsageError, runQueue } from "./cli/queue.ts";
 import { ForgeUi } from "./mcp/forgeui.ts";
 import {
   createLlmHost,
@@ -35,6 +36,8 @@ import { serveHttp, serveStdio } from "./mcp/serve.ts";
 import { createBridgeServer } from "./mcp/tools.ts";
 import { ON_TIMEOUT, type OnTimeout } from "./mcp/round.ts";
 import { APP_VERSION } from "./version.ts";
+import type { Config } from "./config/types.ts";
+import type { DataPaths } from "./config/paths.ts";
 
 /** Flags `serve` and `reindex` pass through to `src/main.ts` untouched. */
 const PASSTHROUGH = [
@@ -151,12 +154,41 @@ const models = new Command()
   )
   .option(
     "--overwrite [scope:string]",
-    "Fetch again — without it, a model whose checksum is anywhere in the " +
-      "import folder (fetched, not found, imported, refused) is left alone — " +
-      "and let the import replace fields you have edited. A comma-separated " +
-      "scope narrows it: fetched and imported say where (default both), " +
-      "metadata, samples and models say what (default all), so " +
-      "--overwrite=imported,samples replaces only an imported model's samples.",
+    "Fetch again what is already here. Without it, a run fetches only the " +
+      "parts the import folder lacks — metadata, samples (up to the count " +
+      "asked for), weights — and asks nothing when it has them all; a " +
+      "not-found or a refused batch is left alone, any other failure is " +
+      "tried again. A comma-separated scope narrows it: fetched and " +
+      "imported say where (default both), metadata, samples and models " +
+      "(or model) say what (default all), so --overwrite=samples replaces " +
+      "only the samples.",
+  )
+  .option(
+    "--queue",
+    "Work through the download queue the app's Downloads page keeps, top " +
+      "first, running each link with the flags given here and recording " +
+      "every run (status, time, logs) for the page to show.",
+  )
+  .option(
+    "--watch",
+    "With --queue: keep waiting for new links instead of exiting when none " +
+      "are left.",
+  )
+  .option(
+    "--queue-filter-status <status:string>",
+    "With --queue: run only entries in these states — pending, " +
+      "interrupted, failed, skipped, succeeded — or failed with these " +
+      "kinds, e.g. rate-limited, needs-login. Comma-separated or repeated. " +
+      "Default: pending,interrupted.",
+    { collect: true },
+  )
+  .option(
+    "--queue-filter-url <regex:string>",
+    "With --queue: run only entries whose link matches this pattern.",
+  )
+  .option(
+    "--queue-limit <n:number>",
+    "With --queue: stop after this many runs.",
   )
   .option(
     "--dry-run",
@@ -312,6 +344,11 @@ async function runModelsCommand(options: {
   dryRun?: boolean;
   json?: boolean;
   timeout: number;
+  queue?: boolean;
+  watch?: boolean;
+  queueFilterStatus?: string[];
+  queueFilterUrl?: string;
+  queueLimit?: number;
 }): Promise<number> {
   try {
     const chosen = parseImportSource(options.importSource);
@@ -345,6 +382,16 @@ async function runModelsCommand(options: {
       dryRun: options.dryRun === true,
       timeoutMs: options.timeout,
     };
+    const queueFlags = options.watch || options.queueFilterStatus ||
+      options.queueFilterUrl !== undefined || options.queueLimit !== undefined;
+    if (options.queue) {
+      return await runQueueCommand(options, command, config, store.paths);
+    }
+    if (queueFlags) {
+      throw new UsageError(
+        "--watch and the --queue-filter/--queue-limit flags go with --queue",
+      );
+    }
     const result = await runModels({
       ...command,
       config,
@@ -357,6 +404,7 @@ async function runModelsCommand(options: {
   } catch (cause) {
     if (
       cause instanceof UsageError || cause instanceof OverwriteError ||
+      cause instanceof QueueUsageError ||
       cause instanceof CivitaiUrlError ||
       cause instanceof HuggingFaceUrlError || cause instanceof TensorArtUrlError
     ) {
@@ -388,6 +436,64 @@ async function runModelsCommand(options: {
       return 4;
     }
     throw cause;
+  }
+}
+
+/**
+ * `forge models --queue`: 0 when every run succeeded or was skipped, 1 when
+ * any failed (a failure does not stop the queue), 130 when stopped.
+ */
+async function runQueueCommand(
+  options: {
+    url?: string;
+    filename?: string;
+    localFile?: string;
+    sha256checksum?: string;
+    search?: string;
+    json?: boolean;
+    watch?: boolean;
+    queueFilterStatus?: string[];
+    queueFilterUrl?: string;
+    queueLimit?: number;
+  },
+  command: ModelsCommandOptions,
+  config: Config,
+  paths: DataPaths,
+): Promise<number> {
+  const named = [
+    options.url !== undefined ? "--url" : null,
+    options.filename !== undefined ? "--filename" : null,
+    options.localFile !== undefined ? "--local-file" : null,
+    options.sha256checksum !== undefined ? "--sha256checksum" : null,
+    options.search !== undefined ? "--search" : null,
+  ].filter((flag) => flag !== null);
+  if (named.length > 0) {
+    throw new UsageError(
+      `--queue takes its links from the queue; drop ${named.join(" and ")}`,
+    );
+  }
+  if (command.dryRun) throw new UsageError("--queue does not take --dry-run");
+  const filter = parseQueueFilter({
+    status: options.queueFilterStatus,
+    url: options.queueFilterUrl,
+    limit: options.queueLimit,
+  });
+  // Ctrl+C records the run in flight as interrupted, rather than leaving the
+  // page to notice its heartbeat has stopped.
+  const stop = new AbortController();
+  const onSignal = () => stop.abort();
+  Deno.addSignalListener("SIGINT", onSignal);
+  try {
+    const summary = await runQueue({
+      base: { ...command, config, paths },
+      filter,
+      watch: options.watch === true,
+      signal: stop.signal,
+    });
+    if (stop.signal.aborted) return 130;
+    return summary.failed > 0 ? 1 : 0;
+  } finally {
+    Deno.removeSignalListener("SIGINT", onSignal);
   }
 }
 

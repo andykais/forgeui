@@ -513,9 +513,20 @@ export class ImportInbox {
    */
   async #keep(dir: string, hash: string): Promise<void> {
     const into = join(this.#layout.imported.success, hash);
+    const merged = await mergedRecord(
+      join(into, "model.json"),
+      join(dir, "model.json"),
+    );
     await Deno.remove(into, { recursive: true }).catch(() => {});
     await Deno.mkdir(into, { recursive: true });
-    await move(join(dir, "model.json"), join(into, "model.json"));
+    if (merged === null) {
+      await move(join(dir, "model.json"), join(into, "model.json"));
+    } else {
+      await Deno.writeTextFile(
+        join(into, "model.json"),
+        `${JSON.stringify(merged, null, 2)}\n`,
+      );
+    }
     await Deno.remove(dir, { recursive: true });
     // An earlier refusal of the same model has been answered now.
     await Deno.remove(join(this.#layout.imported.failure, hash), {
@@ -644,4 +655,40 @@ async function move(from: string, to: string): Promise<void> {
     await Deno.copyFile(from, to);
     await Deno.remove(from).catch(() => {});
   }
+}
+
+/**
+ * The record a later batch leaves when the model already had one: the new
+ * batch, with the samples and weights the old record listed and the new one
+ * does not. A batch that only filled in what was missing (DESIGN-DOWNLOAD-
+ * QUEUE §3) carries just the new samples, and the record is what `forge
+ * models` counts the next time — it must still list the earlier ones. Null
+ * when there was no earlier record to merge.
+ */
+async function mergedRecord(
+  earlierPath: string,
+  newerPath: string,
+): Promise<ImportBatch | null> {
+  let earlier: ImportBatch;
+  let newer: ImportBatch;
+  try {
+    earlier = JSON.parse(await Deno.readTextFile(earlierPath));
+    newer = JSON.parse(await Deno.readTextFile(newerPath));
+  } catch {
+    return null;
+  }
+  if (typeof earlier !== "object" || earlier === null) return null;
+  const urlOf = (sample: ImportSample) =>
+    typeof sample.source?.url === "string" ? sample.source.url : null;
+  const have = new Set((newer.samples ?? []).map(urlOf).filter(Boolean));
+  const older = (earlier.samples ?? []).filter((sample) => {
+    const url = urlOf(sample);
+    return url !== null && !have.has(url);
+  });
+  const merged: ImportBatch = { ...newer };
+  if (older.length > 0) merged.samples = [...older, ...(newer.samples ?? [])];
+  if (!newer.files?.length && earlier.files?.length) {
+    merged.files = earlier.files;
+  }
+  return merged;
 }

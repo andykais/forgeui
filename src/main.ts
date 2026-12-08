@@ -36,6 +36,7 @@ import { syncBundledWorkflows, WorkflowStore } from "./workflows/loader.ts";
 import { syncBundledTemplates, TemplateStore } from "./templates/store.ts";
 import { log, logError } from "./log.ts";
 import { APP_VERSION } from "./version.ts";
+import { DownloadsService } from "./downloads/service.ts";
 
 export interface StartAppOptions {
   argv?: string[];
@@ -49,6 +50,7 @@ export interface StartAppOptions {
 }
 
 export interface App {
+  downloads: DownloadsService;
   url: string;
   hostname: string;
   port: number;
@@ -147,6 +149,7 @@ async function startAppWith(
     telemetry,
     memory,
   });
+  const downloads = new DownloadsService({ db, paths, hub });
   hub.onHello(() => [
     { type: "system_status", data: comfy.status() },
     { type: "rescan_progress", data: models.progress.rescan },
@@ -167,6 +170,7 @@ async function startAppWith(
     inputs,
     hub,
     telemetry,
+    downloads,
   };
   let server: HttpServer;
   try {
@@ -194,6 +198,8 @@ async function startAppWith(
     throw cause;
   }
   if (!options.skipComfy) comfy.start();
+  // What `forge models --queue` records, pushed to the downloads page.
+  downloads.start();
   // The library scans and hashes in the background: the UI must come up
   // whether or not somebody pointed it at a terabyte of models (§8.1).
   if (!options.skipModels) models.startBackground();
@@ -277,7 +283,9 @@ async function startAppWith(
     inputs,
     hub,
     createdConfig: created,
+    downloads,
     async shutdown() {
+      downloads.stop();
       models.stop();
       outputs.close();
       memory.stop();

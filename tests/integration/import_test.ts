@@ -314,6 +314,42 @@ Deno.test("re-ingesting the same batch imports no second sample", async () => {
   });
 });
 
+Deno.test("a later batch's record still lists the samples the earlier one brought", async () => {
+  await withImports(async ({ app, hash }) => {
+    // What a run that only filled in the missing samples leaves: the second
+    // batch carries just the new one (DESIGN-DOWNLOAD-QUEUE §3), and the
+    // record forge models counts next time must still list both.
+    const sample = (n: number) => ({
+      file: `samples/000${n}.png`,
+      kind: "image",
+      source: {
+        kind: "civitai",
+        label: "Civitai",
+        url: `https://civitai.red/images/${n}`,
+      },
+    });
+    await writeBatch(app.paths.imports, hash, { samples: [sample(1)] }, {
+      "samples/0001.png": samplePng(1),
+    });
+    await app.models.rescan();
+    await app.models.idle();
+    await writeBatch(app.paths.imports, hash, { samples: [sample(2)] }, {
+      "samples/0002.png": samplePng(2),
+    });
+    await app.models.rescan();
+    await app.models.idle();
+    const kept: ImportBatch = JSON.parse(
+      await Deno.readTextFile(
+        join(app.paths.imports, "imported", "success", hash, "model.json"),
+      ),
+    );
+    assertEquals(
+      kept.samples?.map((s) => s.source?.url),
+      ["https://civitai.red/images/1", "https://civitai.red/images/2"],
+    );
+  });
+});
+
 Deno.test("a batch's samples keep the batch's order", async () => {
   // The CLI lists the model page's own media first, in the author's order;
   // the model page shows them that way, and the first is its thumbnail.
