@@ -96,7 +96,7 @@ export interface FakeComfyOptions {
 export interface ImageRef {
   filename: string;
   subfolder: string;
-  type: "output";
+  type: "output" | "input" | "temp";
 }
 
 export interface SubmittedPrompt {
@@ -148,6 +148,8 @@ export interface HistoryEntry {
 interface NodeOutput {
   images?: ImageRef[];
   audio?: ImageRef[];
+  /** Set beside `images` when they are a video or an animation. */
+  animated?: boolean[];
 }
 
 interface Run {
@@ -851,6 +853,7 @@ export class FakeComfy {
           prompt_id: run.prompt_id,
           timestamp: timestamp(),
         });
+        this.#reportLoaderPreviews(run);
         return;
       case "execution_cached":
         this.#emit(run, "execution_cached", {
@@ -1005,6 +1008,38 @@ export class FakeComfy {
    * a file that is not what its extension claims would pass a test the real
    * thing fails.
    */
+  /**
+   * Since v0.46, ComfyUI's `LoadVideo` reports the video it read, so the
+   * frontend can preview it: an `executed` event whose `images` entry names
+   * the *input* file, filed as `type: "input"` (`preview_input_video` in
+   * `comfy_extras/nodes_video.py`). Nothing was written to the output dir,
+   * and an app that takes every reported file as an output goes looking for
+   * the source video in staging.
+   */
+  #reportLoaderPreviews(run: Run): void {
+    for (const [node, entry] of Object.entries(run.graph)) {
+      if (entry.class_type !== "LoadVideo") continue;
+      const name = String(entry.inputs.file ?? "").replace(/ \[\w+\]$/, "");
+      const slash = name.lastIndexOf("/");
+      const output: NodeOutput = {
+        images: [{
+          filename: name.slice(slash + 1),
+          subfolder: slash === -1 ? "" : name.slice(0, slash),
+          type: "input",
+        }],
+        animated: [true],
+      };
+      run.outputs[node] = output;
+      run.executed.push(node);
+      this.#emit(run, "executed", {
+        node,
+        display_node: node,
+        output,
+        prompt_id: run.prompt_id,
+      });
+    }
+  }
+
   async #writeFiles(
     run: Run,
     nodeId: string,
