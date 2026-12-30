@@ -107,6 +107,8 @@ export interface ModelListing {
 export interface SampleRow {
   id: string;
   kind: string;
+  /** Under the data dir as stored; `absolutize` makes it a whole path. */
+  path: string;
   media_url: string;
   params: Record<string, unknown> | null;
   source: { label: string; url: string | null } | null;
@@ -407,16 +409,42 @@ export class ForgeUi {
   }
 
   /** Upload bytes the bridge read off its own disk. */
-  async attachFile(
+  attachFile(filename: string, bytes: Uint8Array): Promise<StoredInputView> {
+    return this.#upload("/api/inputs", filename, bytes) as Promise<
+      StoredInputView
+    >;
+  }
+
+  /**
+   * A file onto a model's page (§8.3): the same upload the page's drop zone
+   * makes, so the server's checks and its reading of the file's own settings
+   * are the same ones. Bytes the model already has give back that sample.
+   */
+  addSample(
+    modelHash: string,
     filename: string,
     bytes: Uint8Array,
-  ): Promise<StoredInputView> {
+  ): Promise<SampleRow> {
+    return this.#upload(
+      `/api/models/${encodeURIComponent(modelHash)}/samples`,
+      filename,
+      bytes,
+    ) as Promise<SampleRow>;
+  }
+
+  /** Save as sample (§8.3): an output, with its params, onto a model's page. */
+  async promoteOutput(outputId: string, modelHash: string): Promise<SampleRow> {
+    const { samples } = await this.post(
+      `/api/outputs/${encodeURIComponent(outputId)}/promote`,
+      { model_hashes: [modelHash] },
+    ) as { samples: SampleRow[] };
+    return samples[0]!;
+  }
+
+  #upload(path: string, filename: string, bytes: Uint8Array): Promise<unknown> {
     const form = new FormData();
     form.set("file", new File([bytes as BlobPart], filename));
-    return await this.request("/api/inputs", {
-      method: "POST",
-      body: form,
-    }) as StoredInputView;
+    return this.request(path, { method: "POST", body: form });
   }
 
   /**

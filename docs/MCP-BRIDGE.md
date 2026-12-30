@@ -495,7 +495,12 @@ call generate '{"jobs":[{"workflow_id":"ltx2-ia2v","params":{
 reference media that was not made here. The path is read by the **bridge**,
 not by ForgeUI, so it is a path on whichever machine runs `forge mcp`.
 
-The file that gets attached is the real one, hardlinked — not the downscaled
+`add_model_sample` takes the same two sources and puts the picture on a
+model's page instead, as dropping a file there or **Save as sample** does:
+`{"model":"<name>","file":"/path/on/the/bridge/photo.png"}`, or `output_id`
+for something made here, which keeps its params.
+
+The file that `attach_input` attaches is the real one, hardlinked — not the downscaled
 picture `get_output_preview` returns. That one is for looking at.
 
 Two tools hand media to the model, and the split is deliberate:
