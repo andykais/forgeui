@@ -160,7 +160,7 @@ function probeAudio(bytes: Uint8Array): ProbedMedia | null {
 }
 
 /** The ISO-BMFF major brands that mean sound only: iTunes audio and books. */
-const M4A_BRANDS = new Set(["M4A ", "M4B ", "M4P ", "F4A ", "F4B "]);
+export const M4A_BRANDS = new Set(["M4A ", "M4B ", "M4P ", "F4A ", "F4B "]);
 
 /**
  * The containers ComfyUI's `LoadVideo` will take: MP4 and QuickTime (both

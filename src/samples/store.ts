@@ -18,6 +18,7 @@ import {
   setSampleSha256,
   updateModelMeta,
 } from "../db/queries.ts";
+import { M4A_BRANDS } from "../inputs/probe.ts";
 import { hashFileStreaming } from "../models/hasher.ts";
 import { sha256Hex } from "../workflows/hash.ts";
 import { logError } from "../log.ts";
@@ -110,15 +111,45 @@ export interface SampleView extends SampleRow {
   reusable: boolean;
 }
 
-const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
-const VIDEO_EXTENSIONS = new Set([".mp4", ".webm", ".mkv", ".mov"]);
-
 interface Sniffed {
   kind: "image" | "video";
   ext: string;
 }
 
-/** What the bytes say they are; the filename only breaks a tie. */
+/** HEIF brands a browser cannot show: HEVC pictures, as iPhones save them. */
+const HEIC_BRANDS = new Set([
+  "heic",
+  "heix",
+  "heim",
+  "heis",
+  "hevc",
+  "hevx",
+  "hevm",
+  "hevs",
+  "mif1",
+  "msf1",
+]);
+
+/** What a QuickTime file from before `ftyp` opens with. */
+const QUICKTIME_ATOMS = new Set(["moov", "mdat", "wide", "free", "skip"]);
+
+/** An ISO-BMFF file's brands, the major one first, from its `ftyp` box. */
+function isoBrands(bytes: Uint8Array): string[] {
+  const latin1 = new TextDecoder("latin1");
+  const size = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    .getUint32(0);
+  const brands = [latin1.decode(bytes.subarray(8, 12))];
+  // The four bytes after the major brand are its version, not a brand.
+  for (let at = 16; at + 4 <= Math.min(size, bytes.length, 256); at += 4) {
+    brands.push(latin1.decode(bytes.subarray(at, at + 4)));
+  }
+  return brands;
+}
+
+/**
+ * What the bytes say they are, and nothing else: a name is hearsay, and an
+ * empty file called `.png` is not a picture (§8.3).
+ */
 export function sniffMedia(bytes: Uint8Array, filename: string): Sniffed {
   const starts = (...signature: number[]) =>
     signature.every((byte, i) => bytes[i] === byte);
@@ -129,16 +160,43 @@ export function sniffMedia(bytes: Uint8Array, filename: string): Sniffed {
     const tag = new TextDecoder("latin1").decode(bytes.subarray(8, 12));
     if (tag === "WEBP") return { kind: "image", ext: ".webp" };
   }
-  const brand = new TextDecoder("latin1").decode(bytes.subarray(4, 8));
-  if (brand === "ftyp") return { kind: "video", ext: ".mp4" };
+  const box = new TextDecoder("latin1").decode(bytes.subarray(4, 8));
+  if (box === "ftyp") {
+    // One container for video, sound and pictures; the brands tell them apart.
+    const brands = isoBrands(bytes);
+    const major = brands[0]!;
+    if (M4A_BRANDS.has(major)) {
+      throw new SampleError(
+        `"${filename}" is sound; a sample is an image or a video`,
+      );
+    }
+    const still = HEIC_BRANDS.has(major);
+    // `mif1` is any HEIF picture: the codec is among the compatible brands.
+    if (
+      major === "avif" || major === "avis" ||
+      (still && (brands.includes("avif") || brands.includes("avis")))
+    ) {
+      return { kind: "image", ext: ".avif" };
+    }
+    if (still) {
+      throw new SampleError(
+        `"${filename}" is a HEIC picture, which browsers cannot show; ` +
+          `convert it to JPEG or PNG first`,
+      );
+    }
+    return { kind: "video", ext: ".mp4" };
+  }
+  if (QUICKTIME_ATOMS.has(box)) return { kind: "video", ext: ".mov" };
   if (starts(0x1a, 0x45, 0xdf, 0xa3)) return { kind: "video", ext: ".webm" };
-
-  const ext = extname(filename).toLowerCase();
-  if (VIDEO_EXTENSIONS.has(ext)) return { kind: "video", ext };
-  if (IMAGE_EXTENSIONS.has(ext)) return { kind: "image", ext };
   throw new SampleError(
     `"${filename}" is not an image or a video the app can show`,
   );
+}
+
+/** A sample, and whether this call is what made it. */
+export interface RecordedSample {
+  sample: SampleView;
+  created: boolean;
 }
 
 export interface ImportSampleInput {
@@ -229,10 +287,17 @@ export class SampleStore {
    * model already has a sample of give back that sample, and write nothing.
    */
   async import(input: ImportSampleInput): Promise<SampleView> {
+    return (await this.add(input)).sample;
+  }
+
+  /** {@link import}, saying whether the sample is new or was there already. */
+  async add(input: ImportSampleInput): Promise<RecordedSample> {
     const modelHash = this.#requireModel(input.modelHash);
     const sha256 = await sha256Hex(input.bytes);
     const existing = sampleIdByContent(this.#db, modelHash, sha256);
-    if (existing !== null) return this.require(existing);
+    if (existing !== null) {
+      return { sample: this.require(existing), created: false };
+    }
     const { kind, ext } = sniffMedia(input.bytes, input.filename);
     const id = ulid();
     const { dir, relativeDir } = await this.#folder(modelHash);
@@ -331,7 +396,7 @@ export class SampleStore {
         }],
       };
       created.push(
-        await this.#record({
+        (await this.#record({
           id,
           modelHash,
           relativeDir,
@@ -344,7 +409,7 @@ export class SampleStore {
           // A promotion came out of this app; only an import has a source.
           source: null,
           sha256,
-        }),
+        })).sample,
       );
     }
     return created;
@@ -378,7 +443,7 @@ export class SampleStore {
     source: MediaSource | null;
     createdAt?: number;
     sha256: string;
-  }): Promise<SampleView> {
+  }): Promise<RecordedSample> {
     const sidecarName = `${input.id}.json`;
     await Deno.writeTextFile(
       join(input.dir, sidecarName),
@@ -395,10 +460,21 @@ export class SampleStore {
       params: input.params,
       created_at: input.createdAt ?? this.#now(),
     };
-    insertSample(this.#db, row, input.sha256);
+    try {
+      insertSample(this.#db, row, input.sha256);
+    } catch (cause) {
+      // Without its row the sample does not exist, so neither may its files.
+      await removeFile(join(input.dir, input.file));
+      await removeFile(join(input.dir, sidecarName));
+      // The same bytes arrived twice at once and the other copy was first:
+      // that is the sample (§8.3), as if this one had come a moment later.
+      const first = sampleIdByContent(this.#db, input.modelHash, input.sha256);
+      if (first === null) throw cause;
+      return { sample: this.require(first), created: false };
+    }
     // A sample is drawn in a grid too (§3.2); best-effort, like an output's.
     await writeThumbnail(this.#paths, row.path);
-    return this.view(row);
+    return { sample: this.view(row), created: true };
   }
 
   #backfill: Promise<{ hashed: number; merged: number }> | null = null;

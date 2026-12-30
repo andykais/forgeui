@@ -143,6 +143,22 @@ function sampleEntry(sample: SampleRow) {
 }
 
 /**
+ * Whether an output was made with a model, which is what the UI's Save as
+ * sample offers (§8.3). By the name the sidecar recorded first, since its
+ * hash is null for a job that ran before the model was hashed; by hash for a
+ * file that has been renamed since.
+ */
+function usedModel(output: OutputDetail, model: ModelRow): boolean {
+  const names = [model.name, ...(model.files ?? []).map((file) => file.name)];
+  const bare = (hash: string | null) => hash?.replace(/^sha256:/, "");
+  const wanted = bare(model.hash);
+  return (output.sidecar?.models ?? []).some((used) =>
+    names.includes(used.name) ||
+    (used.hash !== null && bare(used.hash) === wanted)
+  ) || (output.models ?? []).some((used) => bare(used.model_hash) === wanted);
+}
+
+/**
  * A file off the bridge's own disk. ForgeUI may be on another machine, so
  * the bytes go up rather than the path across.
  */
@@ -463,9 +479,11 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
       "Add a picture or clip to a checkpoint's or LoRA's samples: the strip " +
       "on its page that shows what the model does, which get_model_samples " +
       "reads. Takes either `file` — any image or video on the machine " +
-      "running this bridge, wherever it came from — or `output_id`, " +
-      "something this model made here, which keeps the params that made it " +
-      "so the owner can reuse them. Prefer `output_id` for anything made " +
+      "running this bridge, wherever it came from (HEIC has to be " +
+      "converted first) — or `output_id`, " +
+      "something made here with this model, which keeps the params that " +
+      "made it so the owner can reuse them; an output that did not use the " +
+      "model is refused. Prefer `output_id` for anything made " +
       "here. A file's own embedded settings (A1111, SwarmUI, ComfyUI) are " +
       "read and shown with it. One sample per call. Adding a picture the " +
       "model already has changes nothing and returns the sample it is, " +
@@ -480,7 +498,7 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
         "absolute path to an image or video file on the bridge's own disk",
       ),
       output_id: z.string().optional().describe(
-        "an output id from generate or search_gallery",
+        "an output id from generate or search_gallery, made with this model",
       ),
     }),
   }, async ({ model, file, output_id }) => {
@@ -501,22 +519,46 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
             `hash; try again in a moment`,
         );
       }
-      // Read first, so a bad path is reported before anything is asked.
-      const bytes = file === undefined ? null : await readBridgeFile(file);
-      // Neither route's body says whether the sample is new, so look before.
-      const { samples: before = [] } = await forge.get<
-        { samples?: SampleRow[] }
-      >(`/api/models/${encodeURIComponent(row.hash)}`);
-      const sample = bytes === null
-        ? await forge.promoteOutput(output_id!, row.hash)
-        : await forge.addSample(row.hash, basename(file!), bytes);
-      const added = !before.some((entry) => entry.id === sample.id);
+      const hash = row.hash;
+      const samplesNow = async () =>
+        (await forge.get<{ samples?: SampleRow[] }>(
+          `/api/models/${encodeURIComponent(hash)}`,
+        )).samples ?? [];
+
+      let sample: SampleRow;
+      let added: boolean;
+      if (file !== undefined) {
+        ({ sample, added } = await forge.addSample(
+          hash,
+          basename(file),
+          await readBridgeFile(file),
+        ));
+      } else {
+        const output = await forge.get<OutputDetail>(
+          `/api/outputs/${encodeURIComponent(output_id!)}`,
+        );
+        if (!usedModel(output, row)) {
+          const used = (output.sidecar?.models ?? []).map(({ name }) => name);
+          return failure(
+            `output ${output_id} was not made with "${row.name}", so it does ` +
+              `not show what that model does; ` +
+              (used.length > 0
+                ? `it used ${used.join(", ")}`
+                : "no models are recorded for it"),
+          );
+        }
+        // The route does not say whether the sample is new.
+        const before = await samplesNow();
+        sample = await forge.promoteOutput(output_id!, hash);
+        added = !before.some((entry) => entry.id === sample.id);
+      }
+      const sample_count = (await samplesNow()).length;
       const { path, media_url } = await forge.absolutize(sample);
       return text({
         model: row.name,
         display_name: row.display_name,
         added,
-        sample_count: before.length + (added ? 1 : 0),
+        sample_count,
         sample: { ...sampleEntry(sample), path, media_url },
       });
     } catch (cause) {
@@ -1601,7 +1643,11 @@ interface OutputDetail {
   origin: unknown;
   source: unknown;
   generation_ms: number | null;
+  /** The models it used that were hashed (§7's `output_models`). */
+  models?: { model_hash: string; role: string }[];
   sidecar: {
+    /** Every model it used; a hash is null when it was not known yet. */
+    models?: { role: string; name: string; hash: string | null }[];
     created_at?: string;
     workflow?: { id?: string; name?: string } | null;
     params?: Record<string, unknown>;

@@ -33,7 +33,7 @@ import {
   sampleSourceExists,
   updateModelMeta,
 } from "../db/queries.ts";
-import type { SampleStore } from "../samples/store.ts";
+import { type SampleStore, sniffMedia } from "../samples/store.ts";
 import { sha256Hex } from "../workflows/hash.ts";
 import { log, logError } from "../log.ts";
 import {
@@ -442,11 +442,14 @@ export class ImportInbox {
       let bytes: Uint8Array;
       try {
         bytes = await Deno.readFile(join(dir, entry.file));
+        // Checked here, before the sample it would replace is removed: a
+        // site's error page saved as a .jpeg is not a picture (§8.3).
+        sniffMedia(bytes, basename(entry.file));
       } catch (cause) {
         // One unreadable image does not fail a batch: the metadata is worth
         // more than the picture, and the batch is deleted either way.
         logError(
-          `import: ${entry.file} is missing from its batch (${
+          `import: skipped the sample ${entry.file} (${
             cause instanceof Error ? cause.message : cause
           })`,
         );

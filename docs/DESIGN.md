@@ -1331,7 +1331,12 @@ Import paths:
   models that output used, checkpoint then LoRAs, multi-select; one sample
   is created per checked model (hardlink + sidecar copy).
 - `forge mcp`'s `add_model_sample`: an agent does the first or the third of
-  these through the same routes, for one model at a time.
+  these through the same routes, for one model at a time. It refuses an
+  output that did not use the model, which the popover never offers.
+
+What a file is comes from its bytes, never its name: PNG, JPEG, WebP, GIF or
+AVIF, or an MP4, QuickTime or Matroska/WebM video. Sound is refused, and so is
+HEIC, which browsers cannot show.
 
 **One file, one sample** (amended). A sample's file is hashed (sha256) when it
 is written, and a model never has two samples of the same bytes, whichever

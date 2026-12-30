@@ -277,10 +277,14 @@ export class ForgeUi {
     return out as T;
   }
 
-  async request(
+  async request(path: string, init?: RequestInit): Promise<unknown> {
+    return (await this.#send(path, init)).body;
+  }
+
+  async #send(
     path: string,
     init?: RequestInit,
-  ): Promise<unknown> {
+  ): Promise<{ status: number; body: unknown }> {
     const response = await this.#fetch(`${this.#url}${path}`, {
       ...init,
       headers: {
@@ -299,7 +303,10 @@ export class ForgeUi {
         detail,
       );
     }
-    return text.trim().length === 0 ? null : JSON.parse(text);
+    return {
+      status: response.status,
+      body: text.trim().length === 0 ? null : JSON.parse(text),
+    };
   }
 
   /**
@@ -409,27 +416,31 @@ export class ForgeUi {
   }
 
   /** Upload bytes the bridge read off its own disk. */
-  attachFile(filename: string, bytes: Uint8Array): Promise<StoredInputView> {
-    return this.#upload("/api/inputs", filename, bytes) as Promise<
-      StoredInputView
-    >;
+  async attachFile(
+    filename: string,
+    bytes: Uint8Array,
+  ): Promise<StoredInputView> {
+    const { body } = await this.#upload("/api/inputs", filename, bytes);
+    return body as StoredInputView;
   }
 
   /**
    * A file onto a model's page (§8.3): the same upload the page's drop zone
    * makes, so the server's checks and its reading of the file's own settings
-   * are the same ones. Bytes the model already has give back that sample.
+   * are the same ones. Bytes the model already has give back that sample,
+   * with a 200 rather than a 201.
    */
-  addSample(
+  async addSample(
     modelHash: string,
     filename: string,
     bytes: Uint8Array,
-  ): Promise<SampleRow> {
-    return this.#upload(
+  ): Promise<{ sample: SampleRow; added: boolean }> {
+    const { status, body } = await this.#upload(
       `/api/models/${encodeURIComponent(modelHash)}/samples`,
       filename,
       bytes,
-    ) as Promise<SampleRow>;
+    );
+    return { sample: body as SampleRow, added: status === 201 };
   }
 
   /** Save as sample (§8.3): an output, with its params, onto a model's page. */
@@ -441,10 +452,10 @@ export class ForgeUi {
     return samples[0]!;
   }
 
-  #upload(path: string, filename: string, bytes: Uint8Array): Promise<unknown> {
+  #upload(path: string, filename: string, bytes: Uint8Array) {
     const form = new FormData();
     form.set("file", new File([bytes as BlobPart], filename));
-    return this.request(path, { method: "POST", body: form });
+    return this.#send(path, { method: "POST", body: form });
   }
 
   /**
