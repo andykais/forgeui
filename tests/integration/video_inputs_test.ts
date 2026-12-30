@@ -146,9 +146,14 @@ Deno.test({
         [input.filename],
       );
 
+      // ComfyUI (and the fake, as of v0.46) reports the source video under
+      // LoadVideo too, as a `type: "input"` preview. It is not an output: the
+      // job keeps only what SaveVideo wrote, and does not go looking for the
+      // source in staging.
       const { outputs } = await app.json<{ outputs: { id: string }[] }>(
-        "/api/outputs?limit=1",
+        "/api/outputs?limit=10",
       );
+      assertEquals(outputs.length, 1);
       const detail = await app.json<{ sidecar_path: string; kind: string }>(
         `/api/outputs/${outputs[0]!.id}`,
       );

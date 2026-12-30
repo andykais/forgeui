@@ -151,21 +151,42 @@ export function toneText(
   return null;
 }
 
+function missing(from: string): CompletionError {
+  return new CompletionError(`ComfyUI reported ${from}, but it is not there`);
+}
+
 async function moveFile(from: string, to: string): Promise<void> {
   await Deno.mkdir(dirname(to), { recursive: true });
   try {
     // A metadata operation: staging is on the same filesystem (§6.3).
     await Deno.rename(from, to);
   } catch (cause) {
-    if (cause instanceof Deno.errors.NotFound) {
-      throw new CompletionError(
-        `ComfyUI reported ${from}, but it is not there`,
-      );
+    if (cause instanceof Deno.errors.NotFound) throw missing(from);
+    // Different filesystems (an `outputs.dir` on another mount, say): fall
+    // back to a copy. Linux refuses a cross-device rename (EXDEV) before it
+    // looks the source up, so a missing source only shows here, and the bare
+    // `copy a -> b` error would blame neither side.
+    try {
+      await Deno.copyFile(from, to);
+    } catch (copyCause) {
+      if (copyCause instanceof Deno.errors.NotFound) {
+        throw await Deno.lstat(from).then(() => copyCause, () => missing(from));
+      }
+      throw copyCause;
     }
-    // Different filesystems (a symlinked data dir, say): fall back to a copy.
-    await Deno.copyFile(from, to);
     await Deno.remove(from);
   }
+}
+
+/**
+ * Only files ComfyUI wrote to its output directory — that is, to staging —
+ * are a job's outputs. A node may also report files elsewhere: from v0.46,
+ * `LoadVideo` reports the video it read (`type: "input"`) so ComfyUI's own
+ * frontend can preview it, and preview nodes report `type: "temp"` files.
+ * Neither is in staging, and neither is something the job made.
+ */
+export function isStagedOutput(file: ComfyImageRef): boolean {
+  return file.type === "output";
 }
 
 export async function completeJob(
@@ -173,7 +194,10 @@ export async function completeJob(
 ): Promise<CompleteJobResult> {
   const { db, paths, job, manifest, images, createdAt } = input;
   const files = images.flatMap((entry) =>
-    entry.files.map((file) => ({ node: entry.node, file }))
+    entry.files.filter(isStagedOutput).map((file) => ({
+      node: entry.node,
+      file,
+    }))
   );
   if (files.length === 0) {
     throw new CompletionError(

@@ -27,6 +27,12 @@ These break something if they are left out.
 | 7 | Comment updates | `src/models/probe.ts`, `Containerfile` | `probe.ts` claimed to mirror "the version setup-comfy.sh pins". It now says it was rechecked at v0.46.4 and explains the MiniMax H3 image case (below). The Containerfile now says why `torchaudio` is still installed: ComfyUI dropped it in v0.38.0 (#16457), but the Breeze pack still imports it. |
 | 8 | Stale selector in `comfy.spec.ts` | `tests/e2e/comfy.spec.ts` | **Not caused by the upgrade.** `/^Stable Diffusion 1\.5/` also matches the img2img and inpaint workflows added in #84, so this test failed on a strict-mode violation before any ComfyUI code ran. It is fixed so the browser suite can actually check the upgrade. |
 
+### Found after the upgrade
+
+| # | Change | Where | Why |
+| - | ------ | ----- | --- |
+| 9 | Keep only `type: "output"` files as a job's outputs, and name the missing source when a cross-device copy fails | `src/jobs/completion.ts`, `tests/fake-comfy/server.ts` | From v0.46, `LoadVideo` reports the video it read as a `type: "input"` preview (`preview_input_video`, `comfy_extras/nodes_video.py`); in v0.34 it reported nothing. ForgeUI took every reported file as an output and looked for the source video in staging, so every `frame-interpolate` job failed. With `outputs.dir` on another filesystem, Linux refuses the rename with EXDEV before it looks the source up, so the error was a bare `No such file or directory: copy staging/… -> outputs/…`. No other bundled workflow's nodes report an input or temp file (checked against v0.46.4 and Breeze v1.4.8). The fake now reports `LoadVideo` the same way. |
+
 ## Checked and unchanged (no code change needed)
 
 - **HTTP routes ForgeUI calls:** `/prompt` (incl. a client-supplied
