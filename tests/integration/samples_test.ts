@@ -243,6 +243,73 @@ Deno.test("samples from before hashing are hashed, and twins merged", async () =
   });
 });
 
+/** The head of an ISO-BMFF file: a `ftyp` box with these brands. */
+function isoFile(name: string, major: string, ...compatible: string[]): File {
+  const brands = [major, "\0\0\0\0", ...compatible].join("");
+  const bytes = new Uint8Array(8 + brands.length + 16);
+  new DataView(bytes.buffer).setUint32(0, 8 + brands.length);
+  bytes.set(new TextEncoder().encode("ftyp" + brands), 4);
+  return new File([bytes], name);
+}
+
+Deno.test("a file is what its bytes say, whatever the container or the name", async () => {
+  await withSamples(async ({ app, hashes }) => {
+    const hash = hashes.get(LORA)!;
+    const kept: [File, string, string][] = [
+      [isoFile("a.avif", "avif", "mif1", "miaf"), "image", ".avif"],
+      [isoFile("b.avif", "mif1", "avif", "miaf"), "image", ".avif"],
+      [isoFile("c.mp4", "isom", "iso2", "avc1", "mp41"), "video", ".mp4"],
+    ];
+    for (const [file, kind, ext] of kept) {
+      const response = await upload(app, hash, file);
+      assertEquals(response.status, 201, file.name);
+      const sample = await response.json() as SampleView;
+      assertEquals(sample.kind, kind, file.name);
+      assert(sample.path.endsWith(ext), sample.path);
+      const media = await app.fetch(sample.media_url);
+      await media.body?.cancel();
+      assertStringIncludes(media.headers.get("content-type")!, `${kind}/`);
+    }
+
+    const refused: [File, string][] = [
+      [isoFile("a.m4a", "M4A ", "isom"), "is sound"],
+      [isoFile("a.heic", "heic", "mif1"), "convert it to JPEG or PNG"],
+      [isoFile("b.heic", "mif1", "heic"), "convert it to JPEG or PNG"],
+      [new File([], "empty.png"), "not an image or a video"],
+      [new File(["not a picture"], "text.png"), "not an image or a video"],
+    ];
+    for (const [file, why] of refused) {
+      const response = await upload(app, hash, file);
+      assertEquals(response.status, 400, file.name);
+      const { error } = await response.json() as { error: { message: string } };
+      assertStringIncludes(error.message, why);
+    }
+    assertEquals(
+      (await app.json<ModelDetail>(`/api/models/${hash}`)).samples.length,
+      kept.length,
+    );
+  });
+});
+
+Deno.test("one file dropped several times at once is one sample, and no strays", async () => {
+  await withSamples(async ({ app, hashes }) => {
+    const hash = hashes.get(LORA)!;
+    const responses = await Promise.all(
+      [1, 2, 3, 4].map(() => upload(app, hash, pngFile("a.png"))),
+    );
+    assertEquals(
+      responses.map((response) => response.status).sort(),
+      [200, 200, 200, 201],
+    );
+    const samples = await Promise.all(
+      responses.map((response) => response.json() as Promise<SampleView>),
+    );
+    assertEquals(new Set(samples.map((sample) => sample.id)).size, 1);
+    const files = [...Deno.readDirSync(join(app.paths.samples, hash))];
+    assertEquals(files.length, 2, "the picture and its sidecar");
+  });
+});
+
 Deno.test("what is not media, and what has no model, are refused", async () => {
   await withSamples(async ({ app, hashes }) => {
     const hash = hashes.get(LORA)!;

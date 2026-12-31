@@ -107,6 +107,8 @@ export interface ModelListing {
 export interface SampleRow {
   id: string;
   kind: string;
+  /** Under the data dir as stored; `absolutize` makes it a whole path. */
+  path: string;
   media_url: string;
   params: Record<string, unknown> | null;
   source: { label: string; url: string | null } | null;
@@ -275,10 +277,14 @@ export class ForgeUi {
     return out as T;
   }
 
-  async request(
+  async request(path: string, init?: RequestInit): Promise<unknown> {
+    return (await this.#send(path, init)).body;
+  }
+
+  async #send(
     path: string,
     init?: RequestInit,
-  ): Promise<unknown> {
+  ): Promise<{ status: number; body: unknown }> {
     const response = await this.#fetch(`${this.#url}${path}`, {
       ...init,
       headers: {
@@ -297,7 +303,10 @@ export class ForgeUi {
         detail,
       );
     }
-    return text.trim().length === 0 ? null : JSON.parse(text);
+    return {
+      status: response.status,
+      body: text.trim().length === 0 ? null : JSON.parse(text),
+    };
   }
 
   /**
@@ -411,12 +420,42 @@ export class ForgeUi {
     filename: string,
     bytes: Uint8Array,
   ): Promise<StoredInputView> {
+    const { body } = await this.#upload("/api/inputs", filename, bytes);
+    return body as StoredInputView;
+  }
+
+  /**
+   * A file onto a model's page (§8.3): the same upload the page's drop zone
+   * makes, so the server's checks and its reading of the file's own settings
+   * are the same ones. Bytes the model already has give back that sample,
+   * with a 200 rather than a 201.
+   */
+  async addSample(
+    modelHash: string,
+    filename: string,
+    bytes: Uint8Array,
+  ): Promise<{ sample: SampleRow; added: boolean }> {
+    const { status, body } = await this.#upload(
+      `/api/models/${encodeURIComponent(modelHash)}/samples`,
+      filename,
+      bytes,
+    );
+    return { sample: body as SampleRow, added: status === 201 };
+  }
+
+  /** Save as sample (§8.3): an output, with its params, onto a model's page. */
+  async promoteOutput(outputId: string, modelHash: string): Promise<SampleRow> {
+    const { samples } = await this.post(
+      `/api/outputs/${encodeURIComponent(outputId)}/promote`,
+      { model_hashes: [modelHash] },
+    ) as { samples: SampleRow[] };
+    return samples[0]!;
+  }
+
+  #upload(path: string, filename: string, bytes: Uint8Array) {
     const form = new FormData();
     form.set("file", new File([bytes as BlobPart], filename));
-    return await this.request("/api/inputs", {
-      method: "POST",
-      body: form,
-    }) as StoredInputView;
+    return this.#send(path, { method: "POST", body: form });
   }
 
   /**

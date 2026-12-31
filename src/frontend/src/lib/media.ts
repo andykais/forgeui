@@ -71,7 +71,7 @@ export const THUMB_EDGE = 500;
  * anything that is not one of the app's media URLs.
  */
 const MEDIA_PREFIX = "/api/media/";
-const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp", ".gif"];
+const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif"];
 
 export function thumbnailUrl(url: string | null | undefined): string | null {
   if (!url || !url.startsWith(MEDIA_PREFIX)) return null;

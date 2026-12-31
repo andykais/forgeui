@@ -40,7 +40,15 @@ import { scaleFilter } from "./resize.ts";
 export const THUMB_EDGE = 500;
 export const THUMB_SUFFIX = ".webp";
 
-const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
+const IMAGE_EXTENSIONS = new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".gif",
+  // Only ever a sample: no workflow writes one (§8.3).
+  ".avif",
+]);
 const VIDEO_EXTENSIONS = new Set([".mp4", ".webm", ".mkv", ".mov"]);
 
 /** What a stored path can be thumbnailed as, from its extension alone. */

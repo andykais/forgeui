@@ -6,6 +6,7 @@ import { type TestApp, withTestApp } from "../fixtures/app.ts";
 import { writeFakeSafetensors } from "../fixtures/models.ts";
 import { tinyPng } from "../fixtures/png.ts";
 import { ffmpegAvailable } from "../../src/media/audio.ts";
+import { withTextChunk } from "../../src/jobs/png.ts";
 import { ForgeUi } from "../../src/mcp/forgeui.ts";
 import { createBridgeServer } from "../../src/mcp/tools.ts";
 
@@ -76,6 +77,7 @@ async function callTool(
 /** One LoRA, hashed, with two samples dropped on its page. */
 async function withSamples(
   body: (app: TestApp, lora: Row) => Promise<void>,
+  options: { comfy?: boolean } = {},
 ): Promise<void> {
   const dir = await Deno.makeTempDir({ prefix: "forgeui-mcp-samples-" });
   await writeFakeSafetensors(join(dir, "loras", LORA), { name: "grain" });
@@ -100,7 +102,7 @@ async function withSamples(
         await response.body?.cancel();
       }
       await body(app, lora);
-    }, { argv: ["--models-dir", `loras=${join(dir, "loras")}`] });
+    }, { ...options, argv: ["--models-dir", `loras=${join(dir, "loras")}`] });
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
@@ -140,7 +142,7 @@ Deno.test({
       const listing = JSON.parse((result.content[0] as { text: string }).text);
       assertEquals(listing.sample_count, 2);
       assertEquals(listing.samples.length, 2);
-      assertEquals(listing.samples[0].origin, "dropped in by hand");
+      assertEquals(listing.samples[0].origin, "added as a file");
 
       // A caption and a picture for each, fitted inside the edge.
       const pictures = result.content.filter((block) => block.type === "image");
@@ -177,6 +179,187 @@ Deno.test("get_model_samples names the tools that list models when it cannot fin
       (result.content[0] as { text: string }).text,
       "list_loras",
     );
+  });
+});
+
+interface Added {
+  model: string;
+  added: boolean;
+  sample_count: number;
+  sample: {
+    id: string;
+    kind: string;
+    origin: string;
+    prompt?: string;
+    generation?: Record<string, unknown>;
+    path: string;
+    media_url: string;
+  };
+}
+
+const answer = (result: { isError?: boolean; content: Block[] }) => {
+  const { text } = result.content[0] as { text: string };
+  assert(!result.isError, text);
+  return JSON.parse(text) as Added;
+};
+
+const refusal = (result: { isError?: boolean; content: Block[] }) => {
+  const { text } = result.content[0] as { text: string };
+  assert(result.isError, `expected a refusal, got: ${text}`);
+  return text;
+};
+
+const samplesOf = async (app: TestApp, hash: string) =>
+  (await app.json<
+    { samples: { id: string; reusable: boolean; params: unknown }[] }
+  >(`/api/models/${hash}`)).samples;
+
+Deno.test("add_model_sample puts any picture on the bridge's disk on a model's page", async () => {
+  await withSamples(async (app, lora) => {
+    const dir = await Deno.makeTempDir();
+    try {
+      // Someone else's picture, carrying the settings it was made with.
+      const file = join(dir, "from-elsewhere.png");
+      const bytes = withTextChunk(
+        tinyPng({ width: 96, height: 64 }),
+        "parameters",
+        "a heron in reeds\nSteps: 24, Sampler: Euler a, Seed: 7",
+      );
+      await Deno.writeFile(file, bytes);
+
+      const first = answer(
+        await callTool(app, "add_model_sample", { model: lora.name, file }),
+      );
+      assertEquals(first.model, lora.name);
+      assertEquals(first.added, true);
+      assertEquals(first.sample_count, 3);
+      assertEquals(first.sample.kind, "image");
+      assertEquals(first.sample.origin, "added as a file");
+      assertEquals(first.sample.prompt, "a heron in reeds");
+      assertEquals(first.sample.generation?.from, "a1111-infotext");
+      // Nothing relative: the file and its URL can both be opened as given.
+      assertEquals(await Deno.readFile(first.sample.path), bytes);
+      const served = await fetch(first.sample.media_url);
+      assertEquals(new Uint8Array(await served.arrayBuffer()), bytes);
+
+      // The model page has it; the same bytes again are the same sample.
+      assertEquals((await samplesOf(app, lora.hash!)).length, 3);
+      const again = answer(
+        await callTool(app, "add_model_sample", { model: lora.hash!, file }),
+      );
+      assertEquals(again.added, false);
+      assertEquals(again.sample.id, first.sample.id);
+      assertEquals(again.sample_count, 3);
+      assertEquals((await samplesOf(app, lora.hash!)).length, 3);
+    } finally {
+      await Deno.remove(dir, { recursive: true });
+    }
+  });
+});
+
+Deno.test("add_model_sample says what is wrong, and adds nothing", async () => {
+  await withSamples(async (app, lora) => {
+    const dir = await Deno.makeTempDir();
+    try {
+      const notes = join(dir, "notes.txt");
+      await Deno.writeTextFile(notes, "not a picture");
+      const model = lora.name;
+      const refused = async (args: Record<string, unknown>) =>
+        refusal(await callTool(app, "add_model_sample", args));
+
+      assertStringIncludes(await refused({ model }), "exactly one");
+      assertStringIncludes(
+        await refused({ model, file: notes, output_id: "x" }),
+        "exactly one",
+      );
+      assertStringIncludes(
+        await refused({ model, file: notes }),
+        "is not an image or a video",
+      );
+      assertStringIncludes(
+        await refused({ model, file: join(dir, "missing.png") }),
+        "cannot read",
+      );
+      assertStringIncludes(
+        await refused({ model: "no-such.safetensors", file: notes }),
+        "list_loras",
+      );
+      assertStringIncludes(
+        await refused({ model, output_id: "no-such-output" }),
+        "no-such-output",
+      );
+      assertEquals((await samplesOf(app, lora.hash!)).length, 2);
+    } finally {
+      await Deno.remove(dir, { recursive: true });
+    }
+  });
+});
+
+Deno.test("add_model_sample keeps an output's params, as Save as sample does", async () => {
+  await withSamples(async (app, lora) => {
+    const round = JSON.parse(
+      ((await callTool(app, "generate", {
+        jobs: [LORA].map((name) => ({
+          workflow_id: "sd15",
+          params: {
+            prompt: "a granite bowl",
+            loras: [{ name, strength: 0.6 }],
+          },
+        })).concat([{
+          workflow_id: "sd15",
+          params: { prompt: "a granite bowl", loras: [] },
+        }]),
+      })).content[0] as { text: string }).text,
+    );
+    const [output_id, without] = round.jobs.map((
+      job: { outputs: { id: string }[] },
+    ) => job.outputs[0]!.id);
+    const args = { model: lora.name, output_id };
+    const first = answer(await callTool(app, "add_model_sample", args));
+    assertEquals(first.added, true);
+    assertEquals(first.sample.origin, "promoted from an output");
+    assertEquals(first.sample.prompt, "a granite bowl");
+
+    const stored = (await samplesOf(app, lora.hash!)).find((sample) =>
+      sample.id === first.sample.id
+    );
+    assertEquals(stored?.reusable, true);
+    const again = answer(await callTool(app, "add_model_sample", args));
+    assertEquals(again.added, false);
+    assertEquals(again.sample.id, first.sample.id);
+    assertEquals(again.sample_count, 3);
+
+    // One the LoRA had no part in says nothing about it, as in the UI.
+    const refused = refusal(
+      await callTool(app, "add_model_sample", {
+        model: lora.name,
+        output_id: without,
+      }),
+    );
+    assertStringIncludes(refused, "was not made with");
+    assertStringIncludes(refused, "it used ");
+    assertEquals((await samplesOf(app, lora.hash!)).length, 3);
+  }, { comfy: true });
+});
+
+Deno.test("add_model_sample counts what is there when several arrive at once", async () => {
+  await withSamples(async (app, lora) => {
+    const dir = await Deno.makeTempDir();
+    try {
+      const files = [10, 20, 30].map((width) => join(dir, `${width}.png`));
+      for (const [i, file] of files.entries()) {
+        await Deno.writeFile(file, tinyPng({ width: 10 + i, height: 10 }));
+      }
+      const results = await Promise.all(files.map(async (file) =>
+        answer(
+          await callTool(app, "add_model_sample", { model: lora.name, file }),
+        )
+      ));
+      assertEquals(results.map((result) => result.added), [true, true, true]);
+      assertEquals(Math.max(...results.map((r) => r.sample_count)), 5);
+    } finally {
+      await Deno.remove(dir, { recursive: true });
+    }
   });
 });
 

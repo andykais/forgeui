@@ -117,6 +117,61 @@ function generationOf(sample: SampleRow): Record<string, unknown> | undefined {
     : undefined;
 }
 
+/** One sample as the tools describe it: where it came from, what made it. */
+function sampleEntry(sample: SampleRow) {
+  return {
+    id: sample.id,
+    kind: sample.kind,
+    origin: sample.source
+      ? `${sample.source.label}${
+        sample.source.url ? ` (${sample.source.url})` : ""
+      }`
+      : sample.reusable
+      ? "promoted from an output"
+      : "added as a file",
+    // What made it: the params of a promotion, or what the source said
+    // for an import — prompt, negative, seed, steps, cfg, sampler, the
+    // model and the LoRAs with their weights. The settings a sample was
+    // made with are the best evidence of what a LoRA wants.
+    prompt: typeof sample.params?.prompt === "string"
+      ? sample.params.prompt
+      : typeof sample.raw?.fields.prompt === "string"
+      ? sample.raw.fields.prompt
+      : undefined,
+    generation: generationOf(sample),
+  };
+}
+
+/**
+ * Whether an output was made with a model, which is what the UI's Save as
+ * sample offers (§8.3). By the name the sidecar recorded first, since its
+ * hash is null for a job that ran before the model was hashed; by hash for a
+ * file that has been renamed since.
+ */
+function usedModel(output: OutputDetail, model: ModelRow): boolean {
+  const names = [model.name, ...(model.files ?? []).map((file) => file.name)];
+  const bare = (hash: string | null) => hash?.replace(/^sha256:/, "");
+  const wanted = bare(model.hash);
+  return (output.sidecar?.models ?? []).some((used) =>
+    names.includes(used.name) ||
+    (used.hash !== null && bare(used.hash) === wanted)
+  ) || (output.models ?? []).some((used) => bare(used.model_hash) === wanted);
+}
+
+/**
+ * A file off the bridge's own disk. ForgeUI may be on another machine, so
+ * the bytes go up rather than the path across.
+ */
+async function readBridgeFile(file: string): Promise<Uint8Array> {
+  try {
+    return await Deno.readFile(file);
+  } catch (cause) {
+    throw new Error(
+      `cannot read ${file}: ${cause instanceof Error ? cause.message : cause}`,
+    );
+  }
+}
+
 /** What a preview is sized to when the model does not say (§6.3). */
 const DEFAULT_PREVIEW_EDGE = 768;
 
@@ -265,19 +320,10 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
       if (output_id !== undefined) {
         stored = await forge.attachOutput(output_id);
       } else {
-        // The bridge reads its own disk; ForgeUI may be on another machine,
-        // so the bytes go up rather than the path across.
-        let bytes: Uint8Array;
-        try {
-          bytes = await Deno.readFile(file!);
-        } catch (cause) {
-          return failure(
-            `cannot read ${file}: ${
-              cause instanceof Error ? cause.message : cause
-            }`,
-          );
-        }
-        stored = await forge.attachFile(basename(file!), bytes);
+        stored = await forge.attachFile(
+          basename(file!),
+          await readBridgeFile(file!),
+        );
       }
       return text({
         // Named `value` because that is all it is for: the thing to put in
@@ -341,7 +387,7 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
     description:
       "The samples on a model's page: pictures or clips of what that " +
       "checkpoint or LoRA does — imported from where it was published, " +
-      "dropped in by the owner, or promoted from one of its outputs. Look " +
+      "added as a file, or promoted from one of its outputs. Look " +
       "before choosing a LoRA or its strength: the samples say what it is " +
       "for far better than its name. Returns each sample's origin and, " +
       "where the source recorded it, how it was made — prompt, negative, " +
@@ -349,7 +395,7 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
       "weights, which is the best guide to a LoRA's useful strength — " +
       "followed by a small " +
       "preview of the first `previews` of them. Name the model as the listings " +
-      "do (`name`), or by its hash.",
+      "do (`name`), or by its hash. add_model_sample adds one.",
     inputSchema: z.strictObject({
       model: z.string().describe(
         "the `name` from list_checkpoints or list_loras, or the model's hash",
@@ -400,27 +446,7 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
             : "no samples yet — search_gallery with `model` set to this " +
               "name finds what it has made here instead"
           : undefined,
-        samples: samples.map((sample) => ({
-          id: sample.id,
-          kind: sample.kind,
-          origin: sample.source
-            ? `${sample.source.label}${
-              sample.source.url ? ` (${sample.source.url})` : ""
-            }`
-            : sample.reusable
-            ? "promoted from an output"
-            : "dropped in by hand",
-          // What made it: the params of a promotion, or what the source said
-          // for an import — prompt, negative, seed, steps, cfg, sampler, the
-          // model and the LoRAs with their weights. The settings a sample was
-          // made with are the best evidence of what a LoRA wants.
-          prompt: typeof sample.params?.prompt === "string"
-            ? sample.params.prompt
-            : typeof sample.raw?.fields.prompt === "string"
-            ? sample.raw.fields.prompt
-            : undefined,
-          generation: generationOf(sample),
-        })),
+        samples: samples.map(sampleEntry),
       };
       const shown = samples.slice(0, previews ?? DEFAULT_SAMPLE_PREVIEWS);
       const content: ReturnType<typeof mediaBlock | typeof textBlock>[] = [
@@ -443,6 +469,98 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
         );
       }
       return { content };
+    } catch (cause) {
+      return failure(cause);
+    }
+  });
+
+  server.registerTool("add_model_sample", {
+    description:
+      "Add a picture or clip to a checkpoint's or LoRA's samples: the strip " +
+      "on its page that shows what the model does, which get_model_samples " +
+      "reads. Takes either `file` — any image or video on the machine " +
+      "running this bridge, wherever it came from (HEIC has to be " +
+      "converted first) — or `output_id`, " +
+      "something made here with this model, which keeps the params that " +
+      "made it so the owner can reuse them; an output that did not use the " +
+      "model is refused. Prefer `output_id` for anything made " +
+      "here. A file's own embedded settings (A1111, SwarmUI, ComfyUI) are " +
+      "read and shown with it. One sample per call. Adding a picture the " +
+      "model already has changes nothing and returns the sample it is, " +
+      "with `added: false`. Samples are what the owner browses to choose a " +
+      "model, so add the few that show it best rather than every output of " +
+      "a round.",
+    inputSchema: z.strictObject({
+      model: z.string().describe(
+        "the `name` from list_checkpoints or list_loras, or the model's hash",
+      ),
+      file: z.string().optional().describe(
+        "absolute path to an image or video file on the bridge's own disk",
+      ),
+      output_id: z.string().optional().describe(
+        "an output id from generate or search_gallery, made with this model",
+      ),
+    }),
+  }, async ({ model, file, output_id }) => {
+    if ((output_id === undefined) === (file === undefined)) {
+      return failure("pass exactly one of `file` or `output_id`");
+    }
+    try {
+      const row = await findModel(forge, model);
+      if (!row) {
+        return failure(
+          `no model is named "${model}"; list_checkpoints and list_loras ` +
+            `give the names to use`,
+        );
+      }
+      if (row.hash === null) {
+        return failure(
+          `"${row.name}" is still being hashed, and a sample belongs to a ` +
+            `hash; try again in a moment`,
+        );
+      }
+      const hash = row.hash;
+      const samplesNow = async () =>
+        (await forge.get<{ samples?: SampleRow[] }>(
+          `/api/models/${encodeURIComponent(hash)}`,
+        )).samples ?? [];
+
+      let sample: SampleRow;
+      let added: boolean;
+      if (file !== undefined) {
+        ({ sample, added } = await forge.addSample(
+          hash,
+          basename(file),
+          await readBridgeFile(file),
+        ));
+      } else {
+        const output = await forge.get<OutputDetail>(
+          `/api/outputs/${encodeURIComponent(output_id!)}`,
+        );
+        if (!usedModel(output, row)) {
+          const used = (output.sidecar?.models ?? []).map(({ name }) => name);
+          return failure(
+            `output ${output_id} was not made with "${row.name}", so it does ` +
+              `not show what that model does; ` +
+              (used.length > 0
+                ? `it used ${used.join(", ")}`
+                : "no models are recorded for it"),
+          );
+        }
+        // The route does not say whether the sample is new.
+        const before = await samplesNow();
+        sample = await forge.promoteOutput(output_id!, hash);
+        added = !before.some((entry) => entry.id === sample.id);
+      }
+      const sample_count = (await samplesNow()).length;
+      const { path, media_url } = await forge.absolutize(sample);
+      return text({
+        model: row.name,
+        display_name: row.display_name,
+        added,
+        sample_count,
+        sample: { ...sampleEntry(sample), path, media_url },
+      });
     } catch (cause) {
       return failure(cause);
     }
@@ -1525,7 +1643,11 @@ interface OutputDetail {
   origin: unknown;
   source: unknown;
   generation_ms: number | null;
+  /** The models it used that were hashed (§7's `output_models`). */
+  models?: { model_hash: string; role: string }[];
   sidecar: {
+    /** Every model it used; a hash is null when it was not known yet. */
+    models?: { role: string; name: string; hash: string | null }[];
     created_at?: string;
     workflow?: { id?: string; name?: string } | null;
     params?: Record<string, unknown>;

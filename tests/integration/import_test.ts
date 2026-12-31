@@ -407,6 +407,45 @@ Deno.test("a batch told to overwrite samples replaces the ones from the same lin
   });
 });
 
+Deno.test("a batch's file that is not a picture is skipped, and replaces nothing", async () => {
+  await withImports(async ({ app, hash }) => {
+    const sample = (name: string) => ({
+      file: `samples/${name}.jpeg`,
+      kind: "image",
+      source: {
+        kind: "civitai",
+        label: "Civitai",
+        url: `https://civitai.red/images/${name}`,
+      },
+    });
+    const ingest = async (
+      overrides: Partial<ImportBatch>,
+      files: Record<string, Uint8Array>,
+    ) => {
+      await writeBatch(app.paths.imports, hash, overrides, files);
+      await app.models.rescan();
+      await app.models.idle();
+      return await app.json<ModelDetail>(`/api/models/${hash}`);
+    };
+    const [old] = (await ingest({ samples: [sample("a")] }, {
+      "samples/a.jpeg": samplePng(1),
+    })).samples;
+
+    // An error page under the picture's name, then a good one: the batch
+    // lands, the good one with it, and the old sample is still there.
+    const model = await ingest({
+      overwrite_samples: true,
+      samples: [sample("a"), sample("b")],
+    }, {
+      "samples/a.jpeg": new TextEncoder().encode("<html>502</html>"),
+      "samples/b.jpeg": samplePng(2),
+    });
+    assertEquals(model.samples.length, 2);
+    assert(model.samples.some((s) => s.id === old!.id));
+    assert(await exists(join(app.paths.samples, "..", old!.path)));
+  });
+});
+
 Deno.test("the same file under another link, imported later, is not a second sample", async () => {
   // Civitai lists one image under two ids now and then, and a model's page
   // and its gallery overlap: two links, one file, one sample (§8.3).
