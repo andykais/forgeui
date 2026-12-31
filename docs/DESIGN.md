@@ -1397,12 +1397,16 @@ sampler there, or have a turbo switch that swaps the steps. A LoRA has
 from the saved file to the last sampler, then to the text it encoded, the
 LoRAs, the loader and the schedule. Where a link leads to something the
 reader does not know, or the file could have come from either of two samplers,
-the field is left out, never guessed.
+the field is left out, never guessed. The LoRAs it could read are listed with
+`loras_incomplete: true` when the way to the loader passes a node that may
+have added others: a merge, a LoRA stack, or a LoRA node it cannot read.
 
 **Older samples** are brought up to date once, in the background at boot
 (`file_migrations`: `sample-generation-1`). One with no `raw` has its own file
 read for settings; one with a `raw` has its fields read again from the stored
-blob. Their sidecars are rewritten; the media is not touched.
+blob, and its file read too when they hold no prompt, seed or steps. Civitai's
+`meta` can be as little as a size; it is then kept as `raw.meta` beside what
+the file said, here and in `forge models`. Their sidecars are rewritten; the media is not touched.
 
 ---
 

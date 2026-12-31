@@ -25,6 +25,13 @@ const isLink = (value: unknown): value is Link =>
 const has = (node: Node, ...keys: string[]) =>
   keys.every((key) => node.inputs[key] !== undefined);
 
+/** Nothing else in the node is wired, or is a value of the same type. */
+const isOnly = (node: Node, key: string) =>
+  Object.entries(node.inputs).every(([name, value]) =>
+    name === key ||
+    (!isLink(value) && typeof value !== typeof node.inputs[key])
+  );
+
 /** Far longer than any real chain; what stops a graph that loops. */
 const MAX_HOPS = 200;
 
@@ -89,6 +96,8 @@ function lastSampler(graph: Map<string, Node>): Node | null {
   return samplers.size === 1 ? [...samplers][0]! : null;
 }
 
+const TEXT_PARTS = ["text_g", "text_l", "clip_g", "clip_l", "t5xxl"];
+
 class Walk {
   readonly #graph: Map<string, Node>;
 
@@ -116,9 +125,10 @@ class Walk {
     );
     set("negative_prompt", this.#prompt(guider.inputs.negative));
     set("cfg", this.#number(guider.inputs.cfg));
-    const { model, loras } = this.#model(guider.inputs.model);
+    const { model, loras, incomplete } = this.#model(guider.inputs.model);
     set("model", model);
     if (loras.length > 0) fields.loras = loras;
+    if (incomplete) fields.loras_incomplete = true;
 
     const noise = this.#node(sampler.inputs.noise);
     set(
@@ -126,6 +136,7 @@ class Walk {
       this.#number(
         sampler.inputs.seed ?? sampler.inputs.noise_seed ??
           noise?.inputs.noise_seed,
+        "seed",
       ),
     );
     set(
@@ -172,32 +183,41 @@ class Walk {
       const node = this.#graph.get(String(value[0]));
       if (node === undefined) return null;
       if (!has(node, "switch")) return node;
-      const on = this.#literal(node.inputs.switch);
+      const on = this.#literal(node.inputs.switch, "value");
       if (typeof on !== "boolean") return null;
       value = on ? node.inputs.on_true : node.inputs.on_false;
     }
     return null;
   }
 
-  /** A widget's value, or that of the primitive node wired into it. */
-  #literal(value: unknown): unknown {
+  /**
+   * A widget's value, or that of the primitive node wired into it: one whose
+   * first output is its only setting, held under one of `keys`. A node with
+   * several outputs says nothing about which setting each one carries, so
+   * what is wired to it is unknown.
+   */
+  #literal(value: unknown, ...keys: string[]): unknown {
     for (let hops = 0; isLink(value) && hops < MAX_HOPS; hops++) {
-      const { inputs } = this.#node(value) ?? { inputs: {} };
-      value = (inputs as Node["inputs"]).value ??
-        (inputs as Node["inputs"]).seed;
+      const node = this.#node(value);
+      const slot = value[1];
+      const key = keys.find((name) => node !== null && has(node, name));
+      if (
+        node === null || slot !== 0 || key === undefined || !isOnly(node, key)
+      ) return undefined;
+      value = node.inputs[key];
     }
     return value;
   }
 
-  #number(value: unknown): number | undefined {
-    const literal = this.#literal(value);
+  #number(value: unknown, ...keys: string[]): number | undefined {
+    const literal = this.#literal(value, "value", ...keys);
     return typeof literal === "number" && Number.isFinite(literal)
       ? literal
       : undefined;
   }
 
   #string(value: unknown): string | undefined {
-    const literal = this.#literal(value);
+    const literal = this.#literal(value, "value", "text", "string");
     return typeof literal === "string" ? literal : undefined;
   }
 
@@ -210,10 +230,13 @@ class Walk {
         return undefined;
       }
       if (has(node, "text")) return this.#string(node.inputs.text);
-      // SDXL's encoder has two prompts, nearly always the same one.
-      if (has(node, "text_g", "text_l")) {
-        const text = this.#string(node.inputs.text_g);
-        return text === this.#string(node.inputs.text_l) ? text : undefined;
+      // SDXL, Flux and SD3 encode a prompt per text encoder, nearly always
+      // the same one or one left empty. Two different ones are not a prompt.
+      const parts = TEXT_PARTS.filter((key) => has(node, key));
+      if (parts.length > 0) {
+        const texts = parts.map((key) => this.#string(node.inputs[key]));
+        const written = new Set(texts.filter((text) => text !== ""));
+        return written.size === 1 ? [...written][0] : undefined;
       }
       if (has(node, "conditioning")) {
         value = node.inputs.conditioning;
@@ -229,26 +252,67 @@ class Walk {
     return undefined;
   }
 
-  /** Back along a model link: the LoRAs, in the order applied, and the file. */
-  #model(value: unknown): { model?: string; loras: InfotextLora[] } {
+  /**
+   * Back along a model link: the LoRAs, in the order applied, and the file.
+   * `incomplete` when the way there passes something that may have added
+   * another: a merge, a LoRA node this cannot read, or a dead end.
+   */
+  #model(
+    value: unknown,
+  ): { model?: string; loras: InfotextLora[]; incomplete: boolean } {
     const loras: InfotextLora[] = [];
+    let incomplete = false;
+    if (value === undefined) return { loras, incomplete };
     for (let hops = 0; hops < MAX_HOPS; hops++) {
       const node = this.#node(value);
       if (node === null) break;
-      const lora = this.#string(node.inputs.lora_name);
-      if (lora !== undefined) {
-        loras.unshift(loraOf(
-          lora,
-          this.#number(node.inputs.strength_model),
-          this.#number(node.inputs.strength_clip),
-        ));
-      }
+      const found = this.#loras(node);
+      if (found === null) incomplete = true;
+      else loras.unshift(...found);
       const file = this.#string(node.inputs.ckpt_name) ??
         this.#string(node.inputs.unet_name);
-      if (file !== undefined) return { model: file, loras };
+      if (file !== undefined) return { model: file, loras, incomplete };
       value = node.inputs.model;
     }
-    return { loras };
+    return { loras, incomplete: true };
+  }
+
+  /** The LoRAs one node applies, or null when it may apply some unseen. */
+  #loras(node: Node): InfotextLora[] | null {
+    const { inputs } = node;
+    // rgthree's Power Lora Loader: a row per LoRA, each with its own switch.
+    const rows = Object.entries(inputs).filter(([key]) =>
+      /^lora_\d+$/.test(key)
+    ).map(([, row]) => row as Record<string, unknown> | null);
+    if (rows.length > 0 || /^power lora loader/i.test(node.class_type)) {
+      const loras: InfotextLora[] = [];
+      for (const row of rows) {
+        if (typeof row?.lora !== "string" || typeof row.on !== "boolean") {
+          return null;
+        }
+        if (!row.on || row.lora === "None") continue;
+        const clip = row.strengthTwo ?? undefined;
+        loras.push(loraOf(
+          row.lora,
+          this.#number(row.strength),
+          this.#number(clip),
+        ));
+      }
+      return loras;
+    }
+    // A stack is a list built by other nodes, each in its own way.
+    if (isLink(inputs.lora_stack)) return null;
+    if (has(node, "lora_name")) {
+      const name = this.#string(inputs.lora_name);
+      if (name === undefined) return null;
+      if (name === "None") return [];
+      return [loraOf(
+        name,
+        this.#number(inputs.strength_model ?? inputs.lora_model_strength),
+        this.#number(inputs.strength_clip ?? inputs.lora_clip_strength),
+      )];
+    }
+    return /lora|merge/i.test(node.class_type) ? null : [];
   }
 }
 

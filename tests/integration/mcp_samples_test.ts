@@ -384,6 +384,7 @@ Deno.test("get_model_samples gives an output and a file the same generation fiel
 
       interface Listing {
         sample_count: number;
+        has_more: boolean;
         samples: {
           id: string;
           origin: string;
@@ -401,12 +402,17 @@ Deno.test("get_model_samples gives an output and a file the same generation fiel
           }),
         ) as unknown as Listing;
 
-      // Left out, `limit` is no limit; given, the newest that many.
+      // The newest `limit`, and whether that was all of them.
       const all = await list();
       assertEquals(all.samples.length, 4);
+      assertEquals(all.has_more, false);
       const two = await list({ limit: 2 });
       assertEquals(two.sample_count, 4);
+      assertEquals(two.has_more, true);
       assertEquals(two.samples, all.samples.slice(0, 2));
+      const rest = await list({ limit: 2, offset: 2 });
+      assertEquals(rest.has_more, false);
+      assertEquals(rest.samples, all.samples.slice(2));
 
       const of = (origin: string) =>
         all.samples.filter((sample) => sample.origin === origin);
@@ -453,6 +459,39 @@ Deno.test("get_model_samples gives an output and a file the same generation fiel
       await Deno.remove(dir, { recursive: true });
     }
   }, { comfy: true });
+});
+
+Deno.test("get_model_samples returns ten unless asked for more", async () => {
+  await withSamples(async (app, lora) => {
+    // Nine beside the two there are: one more than it gives by default.
+    for (let i = 0; i < 9; i++) {
+      const form = new FormData();
+      const png = tinyPng({ width: 20 + i, height: 10 });
+      form.set("file", new File([png as BlobPart], "sample.png"));
+      const response = await app.fetch(`/api/models/${lora.hash}/samples`, {
+        method: "POST",
+        body: form,
+      });
+      await response.body?.cancel();
+    }
+    const list = async (args: Record<string, unknown> = {}) => {
+      const listing = answer(
+        await callTool(app, "get_model_samples", {
+          model: lora.name,
+          previews: 0,
+          ...args,
+        }),
+      ) as unknown as {
+        sample_count: number;
+        has_more: boolean;
+        samples: unknown[];
+      };
+      return [listing.samples.length, listing.sample_count, listing.has_more];
+    };
+    assertEquals(await list(), [10, 11, true]);
+    assertEquals(await list({ limit: 11 }), [11, 11, false]);
+    assertEquals(await list({ offset: 10 }), [1, 11, false]);
+  });
 });
 
 Deno.test("add_model_sample counts what is there when several arrive at once", async () => {

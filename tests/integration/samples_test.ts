@@ -211,17 +211,34 @@ Deno.test("samples from before the app read their settings are migrated once", a
       source: "a hen\nSteps: 9, Seed: 5",
     });
     await rewrite(lost, null);
+    // Civitai said its size and nothing else, and the file more than that.
+    const thin = await drop("a dog\nSteps: 7, Seed: 8", 14);
+    await rewrite(thin, {
+      format: "civitai-meta",
+      fields: { width: 34, height: 9 },
+      source: { Size: "34x9" },
+    });
+    // Not a sidecar, and never will be: passed over, not tried every start.
+    const broken = await drop("an owl\nSteps: 2, Seed: 2", 15);
+    await Deno.writeTextFile(join(app.paths.root, broken.sidecar_path), "{");
     await Deno.remove(join(app.paths.root, lost.path));
 
     // The boot pass ran before any of them existed; run it as an upgrade.
     app.db.exec("DELETE FROM file_migrations WHERE name LIKE 'sample-%'");
     assertEquals(await app.samples.migrateGeneration(), {
-      updated: 2,
+      updated: 3,
       failed: 0,
     });
     assertEquals((await rawOf(unread))?.fields.seed, 42);
     assertEquals((await rawOf(partial))?.fields.steps, 9);
     assertEquals(await rawOf(plain), null);
+    assertEquals((await rawOf(thin))?.fields, {
+      prompt: "a dog",
+      steps: 7,
+      seed: 8,
+      width: 34,
+      height: 9,
+    });
 
     const { samples } = await app.json<ModelDetail>(`/api/models/${hash}`);
     const found = samples.find((sample) => sample.id === unread.id)!;

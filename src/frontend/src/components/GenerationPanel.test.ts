@@ -52,6 +52,16 @@ describe("the generation panel", () => {
     expect(screen.getByText("Civitai")).toBeTruthy();
   });
 
+  test("says so when the LoRAs listed may not be all of them", () => {
+    const { unmount } = render(GenerationPanel, { raw });
+    expect(screen.queryByText(/may be others/)).toBeNull();
+    unmount();
+    render(GenerationPanel, {
+      raw: { ...raw, fields: { ...raw.fields, loras_incomplete: true } },
+    });
+    expect(screen.getByText(/may be others/)).toBeTruthy();
+  });
+
   test("a LoRA in the library links to its page, by Civitai version", () => {
     library.length = 0;
     library.push({

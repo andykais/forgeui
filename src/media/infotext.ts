@@ -45,6 +45,11 @@ export interface InfotextFields {
   model_version_id?: number;
   clip_skip?: number;
   loras?: InfotextLora[];
+  /**
+   * There may be LoRAs beyond the ones listed: the graph passes a node that
+   * can add some and cannot be read. Never false, only absent.
+   */
+  loras_incomplete?: true;
 }
 
 /**
@@ -68,6 +73,8 @@ export interface Infotext {
   fields: InfotextFields;
   /** The original blob the fields were read out of, unmodified. */
   source: unknown;
+  /** Civitai's `meta`, when it said too little and the file said more. */
+  meta?: Record<string, unknown>;
 }
 
 /** A file this build cannot read is `unknown`, never an exception. */
@@ -491,6 +498,7 @@ export function fieldsFromSidecar(sidecar: Sidecar): InfotextFields {
     height: num(size[1]) ?? ran.height,
     model,
     model_hash: hashOf(model),
+    loras_incomplete: ran.loras_incomplete,
     loras: loras.length === 0 ? undefined : loras.map((lora) => {
       const hash = hashOf(lora.name);
       return hash === undefined ? lora : { ...lora, hash };
@@ -549,10 +557,42 @@ export function generationFromSidecar(sidecar: Sidecar): Generation {
  * the blob is the record and `fields` only ever a reading of it. Null when
  * there is no format, or no blob it can be read from.
  */
-export function rereadInfotext(
-  format: unknown,
-  source: unknown,
-): Infotext | null {
+export function rereadInfotext(raw: Record<string, unknown>): Infotext | null {
+  const { meta } = raw;
+  const read = rereadSource(raw.format, raw.source);
+  return read === null || typeof meta !== "object" || meta === null
+    ? read
+    : withMeta(read, meta as Record<string, unknown>);
+}
+
+/** A file's own settings, with what Civitai knew about it over them. */
+function withMeta(file: Infotext, meta: Record<string, unknown>): Infotext {
+  return {
+    ...file,
+    fields: { ...file.fields, ...parseCivitaiMeta(meta).fields },
+    meta,
+  };
+}
+
+/**
+ * What is already known about a picture, or what its file says when that is
+ * more. Civitai's `meta` can hold as little as a size, on a file that still
+ * carries its prompt; both blobs are kept then.
+ */
+export function orFromFile(known: Infotext, bytes: Uint8Array): Infotext {
+  const tells = ({ fields }: Infotext) =>
+    fields.prompt !== undefined || fields.seed !== undefined ||
+    fields.steps !== undefined;
+  if (tells(known)) return known;
+  const file = readInfotext(bytes);
+  if (known.format === "unknown") return file;
+  if (!tells(file)) return known;
+  return known.format === "civitai-meta"
+    ? withMeta(file, known.source as Record<string, unknown>)
+    : file;
+}
+
+function rereadSource(format: unknown, source: unknown): Infotext | null {
   if (typeof source === "string") {
     return format === "a1111-infotext" ? parseA1111(source) : null;
   }

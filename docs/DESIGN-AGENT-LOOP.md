@@ -160,7 +160,7 @@ bindings; the protocol is identical either way.
 | `list_loras` | LoRAs, filtered by `family` or `workflow_id`, each with its strength range (§8.1) | fast |
 | `set_model_summary` | writes a model's **summary** (DESIGN.md §8.1): one or two sentences, what it *is*; replaces | fast |
 | `set_model_notes` | writes a model's **notes** (§8.1): annotations, what was learned *using* it; read first, then add | fast |
-| `get_model_samples` | a model's samples (§8.3), all of them or the newest `limit`: each one's origin, file and `generation` (prompt, seed, cfg, LoRAs with weights… in one shape whatever the sample came from), then small previews of the first `previews` | fast |
+| `get_model_samples` | a model's samples (§8.3), newest first, 10 unless `limit` says otherwise, with `has_more` when there are others and `offset` to read on: each one's origin, file and `generation` (prompt, seed, cfg, LoRAs with weights… in one shape whatever the sample came from), then small previews of the first `previews` | fast |
 | `add_model_sample` | a file on the bridge's disk, or an output with its params, onto a model's samples (§8.3); a picture the model already has comes back with `added: false` | fast |
 | `search_gallery` | outputs under the §11.2 filters, including `project`, `source` and `model` (a listing's name), a page at a time by `cursor` | fast |
 | `list_templates` | templates (DESIGN.md §4.8): the workflow each fills, its `values`, what it `ask`s, and `problems` | fast |

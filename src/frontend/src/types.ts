@@ -598,6 +598,8 @@ export interface SampleRaw {
       hash?: string;
       model_version_id?: number;
     }[];
+    /** The graph passes a node that may have added others. */
+    loras_incomplete?: true;
   };
 }
 

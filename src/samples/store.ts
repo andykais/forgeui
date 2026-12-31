@@ -31,6 +31,7 @@ import {
   parseSidecar,
   serializeSidecar,
   type Sidecar,
+  SidecarError,
   type SidecarOutput,
 } from "../jobs/sidecar.ts";
 import { mediaUrl } from "../outputs/store.ts";
@@ -40,7 +41,8 @@ import {
   generationFromSidecar,
   type InfotextFields,
   type InfotextFormat,
-  readInfotext,
+  NO_INFOTEXT,
+  orFromFile,
   rereadInfotext,
 } from "../media/infotext.ts";
 
@@ -70,11 +72,11 @@ export class SampleNotFoundError extends Error {
  */
 function readRaw(value: unknown): SampleRaw | null {
   if (typeof value !== "object" || value === null) return null;
-  const { format, fields, source } = value as Record<string, unknown>;
+  const { format, fields } = value as Record<string, unknown>;
   if (typeof format !== "string" || format === "unknown") return null;
   return {
     format: format as InfotextFormat,
-    fields: rereadInfotext(format, source)?.fields ??
+    fields: rereadInfotext(value as Record<string, unknown>)?.fields ??
       (typeof fields === "object" && fields !== null
         ? fields as InfotextFields
         : {}),
@@ -588,7 +590,7 @@ export class SampleStore {
 
   /**
    * {@link rereadGeneration}, once per data dir. It is not marked done while
-   * a sample failed, so the next start tries that one again.
+   * a file could not be read or written, so the next start tries again.
    */
   async migrateGeneration(): Promise<{ updated: number; failed: number }> {
     if (fileMigrationDone(this.#db, GENERATION_MIGRATION)) {
@@ -603,9 +605,9 @@ export class SampleStore {
 
   /**
    * Bring every sample's sidecar up to what this build can read (§8.3). One
-   * with no generation data gets what its own file carries, which nothing
-   * looked for when it was added; one that has some gets its fields read
-   * again from the stored blob. A promotion has its params already.
+   * with no generation data, or none worth the name, gets what its own file
+   * carries, which nothing looked for when it was added; one that has some
+   * gets its fields read again from the stored blob. A promotion has its params already.
    */
   async rereadGeneration(): Promise<{ updated: number; failed: number }> {
     let updated = 0;
@@ -638,7 +640,8 @@ export class SampleStore {
       } catch (cause) {
         // A sample whose files are gone has nothing to bring up to date.
         if (cause instanceof Deno.errors.NotFound) continue;
-        failed++;
+        // One whose sidecar is not a sidecar will not be one next time.
+        if (!(cause instanceof SidecarError)) failed++;
         logError(
           `samples: could not reread ${row.path} (${
             cause instanceof Error ? cause.message : cause
@@ -657,15 +660,19 @@ export class SampleStore {
     const stored = typeof raw === "object" && raw !== null
       ? raw as Record<string, unknown>
       : {};
-    if (stored.format !== undefined && stored.format !== "unknown") {
-      const fresh = rereadInfotext(stored.format, stored.source);
-      return fresh === null ? null : { ...stored, fields: fresh.fields };
-    }
-    if (row.kind !== "image") return null;
-    const found = readInfotext(
-      await Deno.readFile(diskPath(this.#paths, row.path)),
-    );
-    return found.format === "unknown" ? null : found;
+    const known = stored.format === undefined || stored.format === "unknown"
+      ? NO_INFOTEXT
+      : rereadInfotext(stored);
+    if (known === null) return null;
+    const found = row.kind === "image"
+      ? orFromFile(
+        known,
+        await Deno.readFile(diskPath(this.#paths, row.path)),
+      )
+      : known;
+    if (found.format === "unknown") return null;
+    // Read from the same blob, only the fields are new.
+    return found === known ? { ...stored, fields: found.fields } : found;
   }
 
   async #folder(

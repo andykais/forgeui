@@ -3,6 +3,7 @@ import {
   exifUserComment,
   generationFromSidecar,
   type InfotextFields,
+  orFromFile,
   parseA1111,
   parseCivitaiMeta,
   readInfotext,
@@ -372,7 +373,7 @@ Deno.test("readInfotext: a ComfyUI graph is read by following its links", () => 
   assertEquals(format, "comfyui-workflow");
   assertEquals(fields, COMFY_FIELDS);
   // Read again from what was stored, the same.
-  assertEquals(rereadInfotext(format, source)?.fields, COMFY_FIELDS);
+  assertEquals(rereadInfotext({ format, source })?.fields, COMFY_FIELDS);
 });
 
 Deno.test("a ComfyUI graph leaves out what its links do not settle", () => {
@@ -404,6 +405,103 @@ Deno.test("a ComfyUI graph leaves out what its links do not settle", () => {
     "8": { class_type: "PrimitiveInt", inputs: { value: ["8", 0] } },
   });
   assertEquals(fieldsFromGraph("not a graph"), {});
+});
+
+Deno.test("a ComfyUI graph: a node with several outputs settles none of them", () => {
+  const config = (inputs: Record<string, unknown>, wired: object) =>
+    fieldsFromGraph({
+      ...COMFY_GRAPH,
+      "8": { class_type: "Config", inputs },
+      "9": {
+        ...COMFY_GRAPH["9"],
+        inputs: { ...COMFY_GRAPH["9"].inputs, ...wired },
+      },
+    });
+  const fields = config({ steps: 30, cfg: 4, seed: 999 }, {
+    steps: ["8", 0],
+    cfg: ["8", 1],
+    seed: ["8", 2],
+  });
+  assertEquals([fields.steps, fields.cfg, fields.seed], [
+    undefined,
+    undefined,
+    undefined,
+  ]);
+  // A seed node has the one setting, and only a seed is read from it.
+  assertEquals(config({ seed: 999 }, { seed: ["8", 0] }).seed, 999);
+  assertEquals(config({ seed: 999 }, { steps: ["8", 0] }).steps, undefined);
+});
+
+Deno.test("a ComfyUI graph: prompts from text nodes and per-encoder prompts", () => {
+  const prompt = (encoder: Record<string, unknown>, text = {}) =>
+    fieldsFromGraph({
+      ...COMFY_GRAPH,
+      "4": { class_type: "Encode", inputs: { clip: ["3", 1], ...encoder } },
+      "20": { class_type: "Text Multiline", inputs: text },
+    }).prompt;
+  assertEquals(prompt({ text: ["20", 0] }, { text: "a fox" }), "a fox");
+  assertEquals(prompt({ clip_l: "", t5xxl: "a fox" }), "a fox");
+  assertEquals(prompt({ clip_l: "a fox", t5xxl: "a fox" }), "a fox");
+  assertEquals(prompt({ clip_l: "fox", t5xxl: "a fox in snow" }), undefined);
+});
+
+Deno.test("a ComfyUI graph says when its LoRAs may not be all of them", () => {
+  const first = { name: "first.safetensors", weight: 0.8 };
+  // Node 3, between the first LoRA and the sampler, is each of these.
+  const through = (class_type: string, inputs: Record<string, unknown>) => {
+    const { loras, loras_incomplete, model } = fieldsFromGraph({
+      ...COMFY_GRAPH,
+      "3": { class_type, inputs },
+    });
+    return { loras, loras_incomplete, model };
+  };
+  const model = "base.safetensors";
+  assertEquals(
+    through("Power Lora Loader (rgthree)", {
+      model: ["2", 0],
+      PowerLoraLoaderHeaderWidget: { type: "PowerLoraLoaderHeaderWidget" },
+      lora_1: { on: true, lora: "b.safetensors", strength: 0.8 },
+      lora_2: { on: false, lora: "off.safetensors", strength: 1 },
+      lora_3: { on: true, lora: "c.safetensors", strength: 1, strengthTwo: 0 },
+    }),
+    {
+      loras: [first, { name: "b.safetensors", weight: 0.8 }, {
+        name: "c.safetensors",
+        weight: 1,
+        weight_clip: 0,
+      }],
+      loras_incomplete: undefined,
+      model,
+    },
+  );
+  assertEquals(through("ModelSamplingSD3", { model: ["2", 0], shift: 3 }), {
+    loras: [first],
+    loras_incomplete: undefined,
+    model,
+  });
+  assertEquals(
+    through("CR Apply LoRA Stack", { model: ["2", 0], lora_stack: ["8", 0] }),
+    { loras: [first], loras_incomplete: true, model },
+  );
+  assertEquals(
+    through("ModelMergeSimple", { model1: ["2", 0], model2: ["1", 0] }),
+    { loras: undefined, loras_incomplete: true, model: undefined },
+  );
+});
+
+Deno.test("orFromFile: a Civitai meta with only a size gives way to the file", () => {
+  const png = withTextChunk(blank(), "parameters", "a fox\nSteps: 9, Seed: 4");
+  const thin = parseCivitaiMeta({ Size: "34x9" });
+  const raw = orFromFile(thin, png);
+  const fields = { prompt: "a fox", steps: 9, seed: 4, width: 34, height: 9 };
+  assertEquals(raw.format, "a1111-infotext");
+  assertEquals(raw.fields, fields);
+  assertEquals(raw.meta, { Size: "34x9" });
+  assertEquals(rereadInfotext({ ...raw })?.fields, fields);
+  // One that says something stands, and so does a thin one on a bare file.
+  const full = parseCivitaiMeta({ prompt: "a hen" });
+  assertEquals(orFromFile(full, png), full);
+  assertEquals(orFromFile(thin, blank()), thin);
 });
 
 Deno.test("readInfotext: text outside Latin-1, in an iTXt chunk", () => {

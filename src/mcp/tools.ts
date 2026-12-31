@@ -76,6 +76,8 @@ const failure = (cause: unknown) => ({
 /** A sample strip is a handful of pictures to compare, so smaller still. */
 const DEFAULT_SAMPLE_EDGE = 512;
 const DEFAULT_SAMPLE_PREVIEWS = 4;
+/** Some models have hundreds, and each is a prompt long. */
+const DEFAULT_SAMPLE_LIMIT = 10;
 
 const textBlock = (value: string) => ({ type: "text" as const, text: value });
 
@@ -383,18 +385,24 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
       "output, an import or a file — prompt, negative_prompt, seed, steps, " +
       "cfg, sampler, scheduler, denoise, width, height, model, and loras " +
       "as {name, weight}, the best guide to a LoRA's useful strength. A " +
-      "field its source did not record is left out, and `generation` is " +
+      "field its source did not record is left out, " +
+      "`loras_incomplete: true` means LoRAs beyond the ones listed may have " +
+      "been used, and `generation` is " +
       "null when nothing was. One made here also has its `workflow` and " +
       "that workflow's other params in `workflow_params`. Newest first, " +
-      "every sample unless `limit` says fewer; `sample_count` is always " +
-      "the total. A small preview follows for the first `previews` of them. Name the model as the listings " +
+      "10 at a time unless `limit` says otherwise: `has_more` says there " +
+      "are others, `offset` reads on, and `sample_count` is the total. " +
+      "A small preview follows for the first `previews` of them. Name the model as the listings " +
       "do (`name`), or by its hash. add_model_sample adds one.",
     inputSchema: z.strictObject({
       model: z.string().describe(
         "the `name` from list_checkpoints or list_loras, or the model's hash",
       ),
       limit: z.number().int().min(1).optional().describe(
-        "return at most this many samples, the newest; default all of them",
+        "return at most this many samples, default 10",
+      ),
+      offset: z.number().int().min(0).optional().describe(
+        "skip this many first, to read on after `has_more`; default 0",
       ),
       previews: z.number().int().min(0).max(24).optional().describe(
         "how many of the samples returned to attach a picture of, default " +
@@ -404,7 +412,7 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
         "longest edge of each preview in pixels, default 512",
       ),
     }),
-  }, async ({ model, limit, previews, max_edge }) => {
+  }, async ({ model, limit, offset, previews, max_edge }) => {
     try {
       const row = await findModel(forge, model);
       if (!row) {
@@ -417,11 +425,14 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
         `/api/models/${encodeURIComponent(row.id)}`,
       );
       const all = detail.samples ?? [];
-      const samples = all.slice(0, limit);
+      const start = offset ?? 0;
+      const end = start + (limit ?? DEFAULT_SAMPLE_LIMIT);
+      const samples = all.slice(start, end);
       const listing = {
         model: row.name,
         display_name: row.display_name,
         sample_count: all.length,
+        has_more: all.length > end,
         output_count: row.output_count,
         summary: row.summary ?? undefined,
         notes: row.notes ?? undefined,
@@ -437,7 +448,7 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
               row.source?.version?.description_text?.trim()
           ? row.source.model.description_text.trim()
           : undefined,
-        note: samples.length === 0
+        note: all.length === 0
           ? row.hash === null
             ? "this model is still being hashed; samples belong to a hash"
             : "no samples yet — search_gallery with `model` set to this " +

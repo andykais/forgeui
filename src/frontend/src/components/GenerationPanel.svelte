@@ -186,6 +186,9 @@
             {/if}
           </div>
         {/each}
+        {#if fields.loras_incomplete}
+          <span class="dim">there may be others the file does not name</span>
+        {/if}
       </div>
     </div>
   {/if}
