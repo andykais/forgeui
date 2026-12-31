@@ -113,14 +113,20 @@ async function findModel(
 
 /**
  * A model or LoRA with the library's as the one thing a job wants of it, its
- * name; and not at all when its file is gone, since no job could use it.
+ * name; and not at all when its file is gone, since no job could use it. One
+ * found by name alone says so, because it is a guess.
  */
 function nameLibraryModel<T extends { forgeui_model?: LibraryModel }>(
   { forgeui_model, ...rest }: T,
 ) {
-  return forgeui_model?.present
-    ? { ...rest, forgeui_model: forgeui_model.name }
-    : rest;
+  if (!forgeui_model?.present) return rest;
+  return {
+    ...rest,
+    forgeui_model: forgeui_model.name,
+    ...(forgeui_model.matched_by === "name" && {
+      forgeui_model_match: "name" as const,
+    }),
+  };
 }
 
 /**
@@ -405,7 +411,10 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
       "as {name, weight}, the best guide to a LoRA's useful strength. " +
       "`model` and a LoRA's `name` are what the source called them; " +
       "`forgeui_model`, beside either, is the `name` to pass to generate, " +
-      "there only when that model is in this library. A " +
+      "there only when that model is in this library. With " +
+      '`forgeui_model_match: "name"` it was found by its file name alone, ' +
+      "with no hash or version id to confirm it: check it is the same " +
+      "model, by its base and what it is for, before relying on it. A " +
       "field its source did not record is left out, " +
       "`loras_incomplete: true` means LoRAs beyond the ones listed may have " +
       "been used, and `generation` is " +

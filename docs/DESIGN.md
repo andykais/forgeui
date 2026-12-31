@@ -1396,14 +1396,21 @@ sampler there, or have a turbo switch that swaps the steps. A LoRA has
 
 **`forgeui_model`** stands beside `model`, and in each of the `loras`, when
 the library has that model (`src/models/match.ts`): `{ id, name,
-display_name, present }`, found when the sample is read, so a model
-downloaded later links too. A hash of the file decides, then Civitai's
-version id, then the file name, with or without its folder and extension. A
-hash of the whole file that matches nothing rules out a hashed file of the
-same name, and so does a different version id; where two models fit, neither
-is linked. The viewer links the name to the model's page. `forge mcp` gives
-the agent only its `name`, which is what a job takes, and leaves it out when
-the file is gone.
+display_name, present, matched_by }`, found when the sample is read, so a
+model downloaded later links too. `matched_by` is what found it:
+
+- `hash`: a hash of the file. One of the whole file that matches nothing rules
+  out a hashed file of the same name.
+- `version`: Civitai's version id. The name only picks among that version's
+  files; an id the library does not have links nothing.
+- `name`: the file name, for want of the other two, with or without its
+  extension and its folder. Two different folders are two models, and a name
+  every trainer writes (`pytorch_lora_weights`, `model`) needs its folder.
+
+Where two models fit, neither is linked. The viewer links the name to the
+model's page. `forge mcp` gives the agent only its `name`, which is what a job
+takes, and leaves it out when the file is gone; a match by name alone has
+`forgeui_model_match: "name"` beside it, since that one is a guess.
 
 **A ComfyUI graph is read by its links** (`src/media/comfy_graph.ts`): back
 from the saved file to the last sampler, then to the text it encoded, the

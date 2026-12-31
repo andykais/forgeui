@@ -585,6 +585,8 @@ export interface LibraryModel {
   name: string;
   display_name: string;
   present: boolean;
+  /** By `name` alone is a guess; the page says so. */
+  matched_by: "hash" | "version" | "name";
 }
 
 export type Generation = SampleRaw["fields"] & { from: string };

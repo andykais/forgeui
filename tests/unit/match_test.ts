@@ -27,7 +27,7 @@ const library = [grain, other, fresh];
 const found = (
   ref: Parameters<typeof matchModel>[0],
   models: MatchCandidate[] = library,
-) => matchModel(ref, models)?.name ?? null;
+) => matchModel(ref, models)?.model.name ?? null;
 
 Deno.test("matchModel: a hash of the file decides, whatever it is called", () => {
   assertEquals(found({ hash: HASH, name: "other.safetensors" }), grain.name);
@@ -52,7 +52,8 @@ Deno.test("matchModel: a file hash that is not here rules its namesakes out", ()
 Deno.test("matchModel: Civitai's version id, and not another version", () => {
   assertEquals(found({ version_id: 7, name: "Film Grain" }), grain.name);
   assertEquals(found({ version_id: 8, name: "grain" }), null);
-  assertEquals(found({ version_id: 8, name: "other" }), other.name);
+  // What comes with an id is often the version's name, not a file's.
+  assertEquals(found({ version_id: 8, name: "other" }), null);
   // Two files of one version: the name tells them apart, or nothing does.
   const pair = [
     model("a.safetensors", { version_id: 7 }),
@@ -63,17 +64,48 @@ Deno.test("matchModel: Civitai's version id, and not another version", () => {
 });
 
 Deno.test("matchModel: a name, without its folder or extension", () => {
-  for (
-    const name of ["style\\Grain.safetensors", "grain", "elsewhere/grain.ckpt"]
-  ) assertEquals(found({ name }), grain.name, name);
+  for (const name of ["style\\Grain.safetensors", "grain", "x/style/grain"]) {
+    assertEquals(found({ name }), grain.name, name);
+  }
+  assertEquals(found({ name: "elsewhere/grain" }), null, "another folder");
   assertEquals(found({ name: "grai" }), null);
   // Two of one name: the folder settles it, and without one nothing does.
   const pair = [model("a/x.safetensors"), model("b/x.safetensors")];
   assertEquals(found({ name: "b/x" }, pair), "b/x.safetensors");
   assertEquals(found({ name: "x" }, pair), null);
-  // Unless only one of them still has its file.
-  const gone = [{ ...pair[0]!, present: false }, pair[1]!];
-  assertEquals(found({ name: "x" }, gone), "b/x.safetensors");
+  // One without its file is a model still, and may be the one meant.
+  const gone = model("x.safetensors", { present: false });
+  assertEquals(found({ name: "x" }, [gone, pair[1]!]), null);
+  assertEquals(found({ name: "b/x.safetensors" }, [gone, pair[1]!]), null);
+  // The same version twice is the one that can be used.
+  assertEquals(
+    found({ version_id: 7 }, [
+      { ...gone, version_id: 7 },
+      { ...pair[1]!, version_id: 7 },
+    ]),
+    "b/x.safetensors",
+  );
+  // The full name of a file at the top says it is that one.
+  const top = model("x.safetensors");
+  assertEquals(found({ name: "x.safetensors" }, [top, ...pair]), top.name);
+  assertEquals(found({ name: "x" }, [top, ...pair]), null);
+});
+
+Deno.test("matchModel: a name every trainer writes needs its folder", () => {
+  const file = "pytorch_lora_weights.safetensors";
+  const pose = [model(`bob-pose/${file}`)];
+  assertEquals(found({ name: file }, pose), null);
+  assertEquals(found({ name: `alice-style/${file}` }, pose), null);
+  assertEquals(found({ name: `bob-pose/${file}` }, pose), pose[0]!.name);
+  assertEquals(found({ name: file }, [model(file)]), null);
+});
+
+Deno.test("matchModel says what it went by", () => {
+  const by = (ref: Parameters<typeof matchModel>[0]) =>
+    matchModel(ref, library)?.by;
+  assertEquals(by({ hash: HASH, name: "grain" }), "hash");
+  assertEquals(by({ version_id: 7, name: "grain" }), "version");
+  assertEquals(by({ name: "grain" }), "name");
 });
 
 Deno.test("linkGeneration looks for a model among models and a LoRA among LoRAs", () => {

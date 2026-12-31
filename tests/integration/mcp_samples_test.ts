@@ -528,6 +528,7 @@ Deno.test("a sample names the library's own models, for an agent to generate wit
       name: lora.name,
       display_name: stem,
       present: true,
+      matched_by: "name",
     }, undefined]);
 
     // An agent wants the name a job takes, and no more than that.
@@ -542,7 +543,12 @@ Deno.test("a sample names the library's own models, for an agent to generate wit
         samples: { generation: { loras: Record<string, unknown>[] } }[];
       }).samples[0]!.generation.loras;
     assertEquals(await list(), [
-      { name: stem, weight: 0.7, forgeui_model: lora.name },
+      {
+        name: stem,
+        weight: 0.7,
+        forgeui_model: lora.name,
+        forgeui_model_match: "name",
+      },
       { name: "not-here", weight: 1 },
     ]);
   });

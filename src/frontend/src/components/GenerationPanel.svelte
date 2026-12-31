@@ -2,7 +2,7 @@
   import Copy from "@lucide/svelte/icons/copy";
   import { navigate, opensElsewhere } from "../router.svelte.ts";
   import { toasts } from "../stores/toasts.svelte.ts";
-  import type { SampleRaw } from "../types.ts";
+  import type { LibraryModel, SampleRaw } from "../types.ts";
 
   /**
    * What a sample was made with (§8.3, DESIGN-MODEL-IMPORT §5.3): an output's
@@ -60,6 +60,10 @@
 
   const checkpoint = $derived(fields.forgeui_model);
 
+  /** What the source called it, and whether that is all there is to go on. */
+  const linkTitle = (name: string | undefined, model: LibraryModel) =>
+    model.matched_by === "name" ? `${name} · matched by file name only` : name;
+
   /** In the app, unless the click asked for a new tab. */
   function openModel(event: MouseEvent, id: string) {
     if (opensElsewhere(event)) return;
@@ -108,7 +112,7 @@
           <a
             class="link"
             href={`/models/${checkpoint.id}`}
-            title={fields.model}
+            title={linkTitle(fields.model, checkpoint)}
             onclick={(event) => openModel(event, checkpoint.id)}
             >{checkpoint.display_name}</a
           >
@@ -141,7 +145,7 @@
                 <a
                   class="link"
                   href={`/models/${mine.id}`}
-                  title={lora.name}
+                  title={linkTitle(lora.name, mine)}
                   onclick={(event) => openModel(event, mine.id)}>{mine.display_name}</a
                 >
               {:else if lora.model_version_id !== undefined}

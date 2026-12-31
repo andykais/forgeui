@@ -62,7 +62,13 @@ describe("the generation panel", () => {
 
   test("a model or LoRA found in the library links to its page", () => {
     const ours = (id: string, display_name: string) => ({
-      forgeui_model: { id, name: `${id}.safetensors`, display_name, present: true },
+      forgeui_model: {
+        id,
+        name: `${id}.safetensors`,
+        display_name,
+        present: true,
+        matched_by: id === "aaa" ? ("name" as const) : ("hash" as const),
+      },
     });
     const [grain, ...others] = raw.fields.loras!;
     const linked = {
@@ -77,6 +83,7 @@ describe("the generation panel", () => {
     });
     const checkpoint = screen.getByText("Juggernaut").closest("a")!;
     expect(checkpoint.getAttribute("href")).toBe("/models/bbb");
+    expect(checkpoint.title).toBe("Juggernaut XL v9");
     unmount();
     render(GenerationPanel, {
       raw: linked,
@@ -85,6 +92,7 @@ describe("the generation panel", () => {
 
     const mine = screen.getByText("Film grain (mine)").closest("a")!;
     expect(mine.getAttribute("href")).toBe("/models/aaa");
+    expect(mine.title).toContain("matched by file name only");
 
     // Not ours, but Civitai knows the version.
     const theirs = screen.getByText(/Somebody Else's/).closest("a")!;
