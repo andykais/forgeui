@@ -441,7 +441,12 @@ Deno.test("get_model_samples gives an output and a file the same generation fiel
         model: "v1-5-pruned-emaonly-fp16.safetensors",
       });
       assertEquals((workflow as { id: string }).id, "sd15");
-      assertEquals(loras, [{ name: LORA, weight: 0.6, hash: lora.hash }]);
+      assertEquals(loras, [{
+        name: LORA,
+        weight: 0.6,
+        hash: lora.hash,
+        forgeui_model: lora.name,
+      }]);
       assertEquals(dropped.generation, {
         ...shared,
         from: "a1111-infotext",
@@ -491,6 +496,55 @@ Deno.test("get_model_samples returns ten unless asked for more", async () => {
     assertEquals(await list(), [10, 11, true]);
     assertEquals(await list({ limit: 11 }), [11, 11, false]);
     assertEquals(await list({ offset: 10 }), [1, 11, false]);
+  });
+});
+
+Deno.test("a sample names the library's own models, for an agent to generate with", async () => {
+  await withSamples(async (app, lora) => {
+    const upload = async (settings: string, width: number) => {
+      const png = withTextChunk(
+        tinyPng({ width, height: 8 }),
+        "parameters",
+        settings,
+      );
+      const form = new FormData();
+      form.set("file", new File([png as BlobPart], "sample.png"));
+      const response = await app.fetch(`/api/models/${lora.hash}/samples`, {
+        method: "POST",
+        body: form,
+      });
+      return await response.json() as {
+        generation: { loras: { forgeui_model?: Record<string, unknown> }[] };
+      };
+    };
+    const stem = LORA.replace(/\.safetensors$/, "");
+    const { generation } = await upload(
+      `a fox <lora:${stem}:0.7> <lora:not-here:1>\nSteps: 9, Seed: 1`,
+      21,
+    );
+    // The page wants somewhere to link to.
+    assertEquals(generation.loras.map((entry) => entry.forgeui_model), [{
+      id: lora.hash,
+      name: lora.name,
+      display_name: stem,
+      present: true,
+    }, undefined]);
+
+    // An agent wants the name a job takes, and no more than that.
+    const list = async () =>
+      (answer(
+        await callTool(app, "get_model_samples", {
+          model: lora.name,
+          limit: 1,
+          previews: 0,
+        }),
+      ) as unknown as {
+        samples: { generation: { loras: Record<string, unknown>[] } }[];
+      }).samples[0]!.generation.loras;
+    assertEquals(await list(), [
+      { name: stem, weight: 0.7, forgeui_model: lora.name },
+      { name: "not-here", weight: 1 },
+    ]);
   });
 });
 

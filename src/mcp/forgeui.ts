@@ -7,6 +7,7 @@
  * which is what lets the bridge send it before the server side of §6.2 lands.
  */
 
+import type { LinkedGeneration } from "../models/match.ts";
 import { isAbsolute, join } from "@std/path";
 
 export class ForgeUiError extends Error {
@@ -113,7 +114,7 @@ export interface SampleRow {
   source: { label: string; url: string | null } | null;
   reusable: boolean;
   /** What made it, in one shape whatever the sample came from (§8.3). */
-  generation: Record<string, unknown> | null;
+  generation: LinkedGeneration | null;
   created_at: number;
 }
 

@@ -59,6 +59,15 @@
   });
 
   const index = $derived(samples.findIndex((sample) => sample.id === selected.id));
+  /**
+   * What made it: the same panel for a promotion as for an import. `raw`
+   * alone is a file whose settings could not be read, which the panel says.
+   */
+  const made = $derived(
+    selected.generation
+      ? { format: selected.generation.from, fields: selected.generation }
+      : selected.raw,
+  );
   /** The prompt, from a promotion's params or an import's generation data. */
   const prompt = $derived(
     typeof selected.params?.prompt === "string"
@@ -101,7 +110,7 @@
   </div>
 {/if}
 
-<div class="sample-viewer" class:with-generation={selected.raw !== null}>
+<div class="sample-viewer" class:with-generation={made !== null}>
   <div class="main">
     <header>
       <button class="back" onclick={onclose} title="Back to the model">
@@ -187,10 +196,10 @@
     </div>
   </div>
 
-  {#if selected.raw}
+  {#if made}
     <!-- What it was made with, beside it (§8.3). -->
     <aside class="side scroll">
-      <GenerationPanel raw={selected.raw} sourceUrl={selected.source?.url ?? null} />
+      <GenerationPanel raw={made} sourceUrl={selected.source?.url ?? null} />
     </aside>
   {/if}
 

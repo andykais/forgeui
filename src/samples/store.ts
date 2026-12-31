@@ -1,3 +1,4 @@
+import type { LinkedGeneration } from "../models/match.ts";
 import type { Database } from "../db/sqlite.ts";
 import { extname, join } from "@std/path";
 import { ulid } from "@std/ulid";
@@ -126,8 +127,9 @@ export interface SampleView extends SampleRow {
   /**
    * The same, in one shape wherever the sample came from (§8.3): a
    * promotion's params, or an import's `raw`. Null when nothing is known.
+   * The models it names are linked to the library's as it is now.
    */
-  generation: Generation | null;
+  generation: LinkedGeneration | null;
   /**
    * True when the sample carries a generation to reuse — a promotion. A
    * dropped file has empty params and offers no Edit in Generate (§8.3).
@@ -245,7 +247,13 @@ export interface ImportSampleInput {
 }
 
 /** What a sample's sidecar says about how it was made. */
-type MadeWith = Pick<SampleView, "raw" | "generation">;
+interface MadeWith {
+  raw: SampleRaw | null;
+  generation: Generation | null;
+}
+
+/** Points out the library's models in what made a sample. */
+export type GenerationLinker = (generation: Generation) => LinkedGeneration;
 
 /** `file_migrations` row for {@link SampleStore.migrateGeneration}. */
 const GENERATION_MIGRATION = "sample-generation-1";
@@ -259,6 +267,8 @@ export class SampleStore {
    * {@link rereadGeneration}, which drops the entry, so once read it stands.
    */
   #made = new Map<string, MadeWith>();
+  /** The library's, once there is one: it is made after this store. */
+  #linker: () => GenerationLinker = () => (generation) => generation;
 
   constructor(options: {
     db: Database;
@@ -270,10 +280,19 @@ export class SampleStore {
     this.#now = options.now ?? Date.now;
   }
 
+  /**
+   * How to find a sample's models in the library. Asked for once per call
+   * here, so that a page of samples reads the library once.
+   */
+  linkModelsWith(linker: () => GenerationLinker): void {
+    this.#linker = linker;
+  }
+
   list(modelHash: string): SampleView[] {
-    return listSamples(this.#db, normalizeModelHash(modelHash)).map((row) =>
-      this.view(row)
-    );
+    const rows = listSamples(this.#db, normalizeModelHash(modelHash));
+    if (rows.length === 0) return [];
+    const linker = this.#linker();
+    return rows.map((row) => this.view(row, linker));
   }
 
   get(id: string): SampleView | null {
@@ -287,11 +306,13 @@ export class SampleStore {
     return view;
   }
 
-  view(row: SampleRow): SampleView {
+  view(row: SampleRow, linker = this.#linker()): SampleView {
+    const { raw, generation } = this.#madeWith(row);
     return {
       ...row,
       media_url: mediaUrl(row.path),
-      ...this.#madeWith(row),
+      raw,
+      generation: generation && linker(generation),
       reusable: row.params !== null && Object.keys(row.params).length > 0,
     };
   }

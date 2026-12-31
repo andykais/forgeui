@@ -23,7 +23,12 @@ import {
   upsertModelProbe,
 } from "../db/queries.ts";
 import { mediaUrl } from "../outputs/store.ts";
-import type { SampleStore, SampleView } from "../samples/store.ts";
+import type {
+  GenerationLinker,
+  SampleStore,
+  SampleView,
+} from "../samples/store.ts";
+import { linkGeneration, type MatchCandidate } from "./match.ts";
 import type { WsHub } from "../http/ws.ts";
 import type { TelemetryStore } from "../telemetry/store.ts";
 import { classOf, KIND_FAMILIES } from "../config/defaults.ts";
@@ -332,6 +337,7 @@ export class ModelLibrary {
     this.#config = options.config;
     this.#hub = options.hub;
     this.#samples = options.samples;
+    this.#samples?.linkModelsWith(() => this.#linker());
     this.#telemetry = options.telemetry;
     this.#now = options.now ?? Date.now;
     this.#probes = listModelProbes(options.db);
@@ -595,6 +601,50 @@ export class ModelLibrary {
     if (!hash || !row) return name;
     const chosen = preferredCopy(row, groups.get(hash) ?? [], picked.kind);
     return chosen?.name ?? name;
+  }
+
+  /** Finds the models a sample was made with, hidden ones too (§8.3). */
+  #linker(): GenerationLinker {
+    const { groups, unhashed, rows } = this.#copies();
+    const overrides = this.#config.config.model_classes;
+    const candidates = (modelClass: ModelClass): MatchCandidate[] => {
+      const ofClass = ({ kind }: { kind: string }) =>
+        classOf(kind, overrides) === modelClass;
+      const title = (filename: string) => basename(filename, extname(filename));
+      const found: MatchCandidate[] = unhashed.filter(ofClass).map((file) => ({
+        id: pathId(file.path),
+        name: file.name,
+        display_name: title(file.filename),
+        present: true,
+        hash: null,
+        version_id: null,
+        names: [file.name],
+      }));
+      for (const row of rows.values()) {
+        const all = groups.get(row.hash) ?? [];
+        const copies = all.filter(ofClass);
+        if (all.length > 0 ? copies.length === 0 : !ofClass(row)) continue;
+        const filename = basename(row.path);
+        const name = preferredCopy(row, copies)?.name ?? filename;
+        const source = row.civitai?.source as Record<string, unknown> | null;
+        const version = source?.model_version_id;
+        found.push({
+          id: row.hash,
+          name,
+          display_name: row.display_name ?? title(basename(name)),
+          present: copies.length > 0,
+          hash: row.hash,
+          version_id: typeof version === "number" ? version : null,
+          names: copies.length > 0 ? copies.map((copy) => copy.name) : [name],
+        });
+      }
+      return found;
+    };
+    const library = {
+      models: candidates("diffusion"),
+      loras: candidates("lora"),
+    };
+    return (generation) => linkGeneration(generation, library);
   }
 
   /**

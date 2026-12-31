@@ -23,6 +23,7 @@ import type {
   StoredInputView,
   SubmitJob,
 } from "./forgeui.ts";
+import type { LibraryModel } from "../models/match.ts";
 import type { LlmHost } from "./llm.ts";
 import { describeError } from "./llm.ts";
 import { type OnTimeout, runRound } from "./round.ts";
@@ -111,12 +112,25 @@ async function findModel(
 }
 
 /**
- * One sample as the tools describe it. `generation` is the server's, passed
- * on as it is: one shape for an output, an import and a file, and null when
- * nothing recorded how the picture was made.
+ * A model or LoRA with the library's as the one thing a job wants of it, its
+ * name; and not at all when its file is gone, since no job could use it.
+ */
+function nameLibraryModel<T extends { forgeui_model?: LibraryModel }>(
+  { forgeui_model, ...rest }: T,
+) {
+  return forgeui_model?.present
+    ? { ...rest, forgeui_model: forgeui_model.name }
+    : rest;
+}
+
+/**
+ * One sample as the tools describe it. `generation` is the server's: one
+ * shape for an output, an import and a file, and null when nothing recorded
+ * how the picture was made.
  */
 async function sampleEntry(forge: ForgeUi, sample: SampleRow) {
   const { path, media_url } = await forge.absolutize(sample);
+  const { generation } = sample;
   return {
     id: sample.id,
     kind: sample.kind,
@@ -129,7 +143,11 @@ async function sampleEntry(forge: ForgeUi, sample: SampleRow) {
       : "added as a file",
     path,
     media_url,
-    generation: sample.generation,
+    generation: generation && {
+      ...nameLibraryModel(generation),
+      ...(generation.loras &&
+        { loras: generation.loras.map(nameLibraryModel) }),
+    },
   };
 }
 
@@ -384,7 +402,10 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
       "`generation`: how it was made, in the same fields whether it is an " +
       "output, an import or a file — prompt, negative_prompt, seed, steps, " +
       "cfg, sampler, scheduler, denoise, width, height, model, and loras " +
-      "as {name, weight}, the best guide to a LoRA's useful strength. A " +
+      "as {name, weight}, the best guide to a LoRA's useful strength. " +
+      "`model` and a LoRA's `name` are what the source called them; " +
+      "`forgeui_model`, beside either, is the `name` to pass to generate, " +
+      "there only when that model is in this library. A " +
       "field its source did not record is left out, " +
       "`loras_incomplete: true` means LoRAs beyond the ones listed may have " +
       "been used, and `generation` is " +

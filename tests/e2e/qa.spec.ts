@@ -405,6 +405,18 @@ test("Models", async ({ page }) => {
     page.getByRole("button", { name: /^Open sample/ }).first().click());
   await page.keyboard.press("Escape");
 
+  await shot(page, group, "Sample viewer, from an output", "What made it beside it; its models link to their pages.", async () => {
+    const { outputs } = await (await page.request.get(`/api/outputs?models=${id}`)).json();
+    if (!outputs?.length) throw new Error("the LoRA has no outputs");
+    await page.request.post(`/api/outputs/${outputs[0].id}/promote`, {
+      data: { model_hashes: [id] },
+    });
+    await page.reload();
+    await page.getByRole("button", { name: /^Open sample/ }).first().click();
+    await expect(page.locator(".generation a.link").first()).toBeVisible();
+  });
+  await page.keyboard.press("Escape");
+
   await shot(page, group, "Model with a copy", "Two identical files: one model, the copy listed under the file in use.", async () => {
     const body = await (await page.request.get("/api/models?kind=loras")).json();
     const grain = (body.models as { id: string; filename: string }[])

@@ -1,20 +1,12 @@
 import { describe, expect, test, vi } from "vitest";
 import { render, screen } from "@testing-library/svelte";
-import type { ModelEntry, SampleRaw } from "../types.ts";
+import type { SampleRaw } from "../types.ts";
 
 /**
  * An imported sample's generation data (§8.3): what it shows, and where each
  * model it names links to — here when the library has it, Civitai otherwise.
  */
 
-const library: Partial<ModelEntry>[] = [];
-vi.mock("../stores/app.svelte.ts", () => ({
-  app: {
-    get allModels() {
-      return library;
-    },
-  },
-}));
 vi.mock("../stores/toasts.svelte.ts", () => ({ toasts: { message: vi.fn() } }));
 
 const { default: GenerationPanel } = await import("./GenerationPanel.svelte");
@@ -68,31 +60,36 @@ describe("the generation panel", () => {
     expect(screen.getByText(/some may have been used/)).toBeTruthy();
   });
 
-  test("a LoRA in the library links to its page, by Civitai version", () => {
-    library.length = 0;
-    library.push({
-      hash: "f".repeat(64),
-      display_name: "Film grain (mine)",
-      source: {
-        source: {
-          kind: "civitai",
-          label: "Civitai",
-          url: null,
-          model_id: 1,
-          model_version_id: 123456,
-          fetched_at: null,
-        },
+  test("a model or LoRA found in the library links to its page", () => {
+    const ours = (id: string, display_name: string) => ({
+      forgeui_model: { id, name: `${id}.safetensors`, display_name, present: true },
+    });
+    const [grain, ...others] = raw.fields.loras!;
+    const linked = {
+      ...raw,
+      fields: {
+        ...raw.fields,
+        loras: [{ ...grain!, ...ours("aaa", "Film grain (mine)") }, ...others],
       },
-    } as Partial<ModelEntry>);
-    render(GenerationPanel, { raw, sourceUrl: "https://civitai.com/images/1" });
+    };
+    const { unmount } = render(GenerationPanel, {
+      raw: { ...linked, fields: { ...linked.fields, ...ours("bbb", "Juggernaut") } },
+    });
+    const checkpoint = screen.getByText("Juggernaut").closest("a")!;
+    expect(checkpoint.getAttribute("href")).toBe("/models/bbb");
+    unmount();
+    render(GenerationPanel, {
+      raw: linked,
+      sourceUrl: "https://civitai.com/images/1",
+    });
 
     const mine = screen.getByText("Film grain (mine)").closest("a")!;
-    expect(mine.getAttribute("href")).toBe(`/models/${"f".repeat(64)}`);
+    expect(mine.getAttribute("href")).toBe("/models/aaa");
 
     // Not ours, but Civitai knows the version.
     const theirs = screen.getByText(/Somebody Else's/).closest("a")!;
     expect(theirs.getAttribute("href")).toBe("https://civitai.com/model-versions/999");
-    // A1111's short LoRA hash matches nothing here, and is not a link.
+    // Neither ours nor Civitai's: a name, and no link.
     expect(screen.getByText("add_detail").closest("a")).toBeNull();
     // The checkpoint is not in the library either.
     expect(
@@ -104,7 +101,6 @@ describe("the generation panel", () => {
   });
 
   test("a mirror's samples link to the mirror", () => {
-    library.length = 0;
     render(GenerationPanel, {
       raw,
       sourceUrl: "https://civitai.red/images/26534668",

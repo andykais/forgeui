@@ -1365,7 +1365,8 @@ page whose own bytes carry settings (A1111 infotext, SwarmUI, ComfyUI, or one
 of this app's PNGs). The sample view on the API carries `raw: {format,
 fields}` — read from the sidecar, never from a column, so a sample imported
 before the parser improved is read with today's parser — and the sample
-viewer shows it beside the picture: prompt and negative with a copy button,
+viewer shows it, or a promotion's params, beside the picture: prompt and
+negative with a copy button,
 the checkpoint and LoRAs (linked to their page here when the library has
 them, to Civitai otherwise), and the settings.
 
@@ -1392,6 +1393,17 @@ for what this app made. Its prompt, seed and size come from the params and its
 settings from the queued graph, which is what ran: a workflow can fix its
 sampler there, or have a turbo switch that swaps the steps. A LoRA has
 `weight_clip` only when the text encoder's weight differs.
+
+**`forgeui_model`** stands beside `model`, and in each of the `loras`, when
+the library has that model (`src/models/match.ts`): `{ id, name,
+display_name, present }`, found when the sample is read, so a model
+downloaded later links too. A hash of the file decides, then Civitai's
+version id, then the file name, with or without its folder and extension. A
+hash of the whole file that matches nothing rules out a hashed file of the
+same name, and so does a different version id; where two models fit, neither
+is linked. The viewer links the name to the model's page. `forge mcp` gives
+the agent only its `name`, which is what a job takes, and leaves it out when
+the file is gone.
 
 **A ComfyUI graph is read by its links** (`src/media/comfy_graph.ts`): back
 from the saved file to the last sampler, then to the text it encoded, the
