@@ -7,6 +7,7 @@
  * which is what lets the bridge send it before the server side of §6.2 lands.
  */
 
+import type { LinkedGeneration } from "../models/match.ts";
 import { isAbsolute, join } from "@std/path";
 
 export class ForgeUiError extends Error {
@@ -110,11 +111,10 @@ export interface SampleRow {
   /** Under the data dir as stored; `absolutize` makes it a whole path. */
   path: string;
   media_url: string;
-  params: Record<string, unknown> | null;
   source: { label: string; url: string | null } | null;
   reusable: boolean;
-  /** Civitai's `meta` or the file's own settings, normalised (§8.3). */
-  raw: { format: string; fields: Record<string, unknown> } | null;
+  /** What made it, in one shape whatever the sample came from (§8.3). */
+  generation: LinkedGeneration | null;
   created_at: number;
 }
 

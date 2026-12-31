@@ -26,7 +26,11 @@ import type {
   ImportSample,
 } from "../models/import.ts";
 import { IMPORT_FORMAT } from "../models/import.ts";
-import { parseCivitaiMeta, readInfotext } from "../media/infotext.ts";
+import {
+  NO_INFOTEXT,
+  orFromFile,
+  parseCivitaiMeta,
+} from "../media/infotext.ts";
 import { crypto as stdCrypto } from "@std/crypto";
 import { encodeHex } from "@std/encoding/hex";
 import {
@@ -1064,12 +1068,15 @@ async function fetchSamples(input: {
     await Deno.mkdir(join(staging, "samples"), { recursive: true });
     await Deno.writeFile(join(staging, "samples", name), bytes);
 
-    // The API's `meta` where there is one; the file's own infotext otherwise.
+    // The API's `meta` where it says something; the file's infotext otherwise.
     // The archive has neither, which is why a sample from it arrives with its
     // link and its dimensions and nothing else (§4.3).
-    const raw = image.meta && Object.keys(image.meta).length > 0
-      ? parseCivitaiMeta(image.meta)
-      : readInfotext(bytes);
+    const raw = orFromFile(
+      image.meta && Object.keys(image.meta).length > 0
+        ? parseCivitaiMeta(image.meta)
+        : NO_INFOTEXT,
+      bytes,
+    );
 
     if (image.from === "showcase") fromShowcase++;
     samples.push({

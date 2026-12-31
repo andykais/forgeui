@@ -190,8 +190,7 @@ interface Added {
     id: string;
     kind: string;
     origin: string;
-    prompt?: string;
-    generation?: Record<string, unknown>;
+    generation: Record<string, unknown> | null;
     path: string;
     media_url: string;
   };
@@ -235,7 +234,7 @@ Deno.test("add_model_sample puts any picture on the bridge's disk on a model's p
       assertEquals(first.sample_count, 3);
       assertEquals(first.sample.kind, "image");
       assertEquals(first.sample.origin, "added as a file");
-      assertEquals(first.sample.prompt, "a heron in reeds");
+      assertEquals(first.sample.generation?.prompt, "a heron in reeds");
       assertEquals(first.sample.generation?.from, "a1111-infotext");
       // Nothing relative: the file and its URL can both be opened as given.
       assertEquals(await Deno.readFile(first.sample.path), bytes);
@@ -318,7 +317,7 @@ Deno.test("add_model_sample keeps an output's params, as Save as sample does", a
     const first = answer(await callTool(app, "add_model_sample", args));
     assertEquals(first.added, true);
     assertEquals(first.sample.origin, "promoted from an output");
-    assertEquals(first.sample.prompt, "a granite bowl");
+    assertEquals(first.sample.generation?.prompt, "a granite bowl");
 
     const stored = (await samplesOf(app, lora.hash!)).find((sample) =>
       sample.id === first.sample.id
@@ -340,6 +339,219 @@ Deno.test("add_model_sample keeps an output's params, as Save as sample does", a
     assertStringIncludes(refused, "it used ");
     assertEquals((await samplesOf(app, lora.hash!)).length, 3);
   }, { comfy: true });
+});
+
+Deno.test("get_model_samples gives an output and a file the same generation fields", async () => {
+  await withSamples(async (app, lora) => {
+    const dir = await Deno.makeTempDir();
+    try {
+      const round = JSON.parse(
+        ((await callTool(app, "generate", {
+          jobs: [{
+            workflow_id: "sd15",
+            params: {
+              prompt: "a granite bowl",
+              negative: "blurry",
+              seed: 7,
+              steps: 12,
+              cfg: 5.5,
+              size: [640, 512],
+              loras: [{ name: LORA, strength: 0.6 }],
+            },
+          }],
+        })).content[0] as { text: string }).text,
+      );
+      const file = join(dir, "elsewhere.png");
+      await Deno.writeFile(
+        file,
+        withTextChunk(
+          tinyPng({ width: 64, height: 51 }),
+          "parameters",
+          "a granite bowl <lora:grain:0.6>\nNegative prompt: blurry\n" +
+            "Steps: 12, Sampler: euler, Scheduler: normal, CFG scale: 5.5, " +
+            "Seed: 7, Size: 640x512, Model: base, Model hash: abc, " +
+            "Denoising strength: 1",
+        ),
+      );
+      const model = lora.name;
+      answer(
+        await callTool(app, "add_model_sample", {
+          model,
+          output_id: round.jobs[0].outputs[0].id,
+        }),
+      );
+      answer(await callTool(app, "add_model_sample", { model, file }));
+
+      interface Listing {
+        sample_count: number;
+        has_more: boolean;
+        samples: {
+          id: string;
+          origin: string;
+          path: string;
+          media_url: string;
+          generation: Record<string, unknown> | null;
+        }[];
+      }
+      const list = async (args: Record<string, unknown> = {}) =>
+        answer(
+          await callTool(app, "get_model_samples", {
+            model,
+            previews: 0,
+            ...args,
+          }),
+        ) as unknown as Listing;
+
+      // The newest `limit`, and whether that was all of them.
+      const all = await list();
+      assertEquals(all.samples.length, 4);
+      assertEquals(all.has_more, false);
+      const two = await list({ limit: 2 });
+      assertEquals(two.sample_count, 4);
+      assertEquals(two.has_more, true);
+      assertEquals(two.samples, all.samples.slice(0, 2));
+      const rest = await list({ limit: 2, offset: 2 });
+      assertEquals(rest.has_more, false);
+      assertEquals(rest.samples, all.samples.slice(2));
+
+      const of = (origin: string) =>
+        all.samples.filter((sample) => sample.origin === origin);
+      const promoted = of("promoted from an output")[0]!;
+      const dropped = of("added as a file").find((s) => s.generation)!;
+      assert((await Deno.stat(promoted.path)).isFile);
+      assert(promoted.media_url.startsWith(app.url));
+
+      const shared = {
+        negative_prompt: "blurry",
+        seed: 7,
+        steps: 12,
+        cfg: 5.5,
+        sampler: "euler",
+        scheduler: "normal",
+        denoise: 1,
+        width: 640,
+        height: 512,
+      };
+      const { workflow, loras, model_hash: _hash, ...made } = promoted
+        .generation!;
+      assertEquals(made, {
+        ...shared,
+        from: "forgeui-sidecar",
+        prompt: "a granite bowl",
+        model: "v1-5-pruned-emaonly-fp16.safetensors",
+      });
+      assertEquals((workflow as { id: string }).id, "sd15");
+      assertEquals(loras, [{
+        name: LORA,
+        weight: 0.6,
+        hash: lora.hash,
+        forgeui_model: lora.name,
+      }]);
+      assertEquals(dropped.generation, {
+        ...shared,
+        from: "a1111-infotext",
+        prompt: "a granite bowl <lora:grain:0.6>",
+        model: "base",
+        model_hash: "abc",
+        loras: [{ name: "grain", weight: 0.6 }],
+      });
+      // Nothing recorded says so, rather than leaving the field off.
+      assertEquals(
+        of("added as a file").filter((s) => s.generation === null).length,
+        2,
+      );
+    } finally {
+      await Deno.remove(dir, { recursive: true });
+    }
+  }, { comfy: true });
+});
+
+Deno.test("get_model_samples returns ten unless asked for more", async () => {
+  await withSamples(async (app, lora) => {
+    // Nine beside the two there are: one more than it gives by default.
+    for (let i = 0; i < 9; i++) {
+      const form = new FormData();
+      const png = tinyPng({ width: 20 + i, height: 10 });
+      form.set("file", new File([png as BlobPart], "sample.png"));
+      const response = await app.fetch(`/api/models/${lora.hash}/samples`, {
+        method: "POST",
+        body: form,
+      });
+      await response.body?.cancel();
+    }
+    const list = async (args: Record<string, unknown> = {}) => {
+      const listing = answer(
+        await callTool(app, "get_model_samples", {
+          model: lora.name,
+          previews: 0,
+          ...args,
+        }),
+      ) as unknown as {
+        sample_count: number;
+        has_more: boolean;
+        samples: unknown[];
+      };
+      return [listing.samples.length, listing.sample_count, listing.has_more];
+    };
+    assertEquals(await list(), [10, 11, true]);
+    assertEquals(await list({ limit: 11 }), [11, 11, false]);
+    assertEquals(await list({ offset: 10 }), [1, 11, false]);
+  });
+});
+
+Deno.test("a sample names the library's own models, for an agent to generate with", async () => {
+  await withSamples(async (app, lora) => {
+    const upload = async (settings: string, width: number) => {
+      const png = withTextChunk(
+        tinyPng({ width, height: 8 }),
+        "parameters",
+        settings,
+      );
+      const form = new FormData();
+      form.set("file", new File([png as BlobPart], "sample.png"));
+      const response = await app.fetch(`/api/models/${lora.hash}/samples`, {
+        method: "POST",
+        body: form,
+      });
+      return await response.json() as {
+        generation: { loras: { forgeui_model?: Record<string, unknown> }[] };
+      };
+    };
+    const stem = LORA.replace(/\.safetensors$/, "");
+    const { generation } = await upload(
+      `a fox <lora:${stem}:0.7> <lora:not-here:1>\nSteps: 9, Seed: 1`,
+      21,
+    );
+    // The page wants somewhere to link to.
+    assertEquals(generation.loras.map((entry) => entry.forgeui_model), [{
+      id: lora.hash,
+      name: lora.name,
+      display_name: stem,
+      present: true,
+      matched_by: "name",
+    }, undefined]);
+
+    // An agent wants the name a job takes, and no more than that.
+    const list = async () =>
+      (answer(
+        await callTool(app, "get_model_samples", {
+          model: lora.name,
+          limit: 1,
+          previews: 0,
+        }),
+      ) as unknown as {
+        samples: { generation: { loras: Record<string, unknown>[] } }[];
+      }).samples[0]!.generation.loras;
+    assertEquals(await list(), [
+      {
+        name: stem,
+        weight: 0.7,
+        forgeui_model: lora.name,
+        forgeui_model_match: "name",
+      },
+      { name: "not-here", weight: 1 },
+    ]);
+  });
 });
 
 Deno.test("add_model_sample counts what is there when several arrive at once", async () => {

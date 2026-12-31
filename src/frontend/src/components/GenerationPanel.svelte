@@ -1,20 +1,18 @@
 <script lang="ts">
   import Copy from "@lucide/svelte/icons/copy";
-  import { app } from "../stores/app.svelte.ts";
   import { navigate, opensElsewhere } from "../router.svelte.ts";
   import { toasts } from "../stores/toasts.svelte.ts";
-  import type { ModelEntry, SampleRaw } from "../types.ts";
+  import type { LibraryModel, SampleRaw } from "../types.ts";
 
   /**
-   * What an imported sample was made with (§8.3, DESIGN-MODEL-IMPORT §5.3):
-   * Civitai's `meta`, or the settings a file carried inside it. Read-only —
+   * What a sample was made with (§8.3, DESIGN-MODEL-IMPORT §5.3): an output's
+   * params, Civitai's `meta`, or the settings a file carried. Read-only —
    * none of it is mapped onto a workflow's params yet — but the prompt and
    * the seed are what people come here to copy, so those copy in one click.
    *
    * A model or a LoRA it names is a link wherever it can be: to its page here
-   * when the library has it, by the Civitai version it was fetched from or by
-   * the short hash A1111 records, and otherwise to Civitai's own page for
-   * that version.
+   * when the server found it in the library, and otherwise to Civitai's own
+   * page for its version.
    */
   interface Props {
     raw: SampleRaw;
@@ -44,27 +42,6 @@
     return "https://civitai.com";
   });
 
-  /** A model in the library, by the Civitai version or a hash prefix. */
-  function local(
-    versionId: number | undefined,
-    hash: string | undefined,
-  ): ModelEntry | null {
-    const models = app.allModels;
-    if (versionId !== undefined) {
-      const byVersion = models.find(
-        (model) => model.source?.source?.model_version_id === versionId,
-      );
-      if (byVersion) return byVersion;
-    }
-    // A1111's short hashes: a checkpoint's is the start of its sha256; a
-    // LoRA's usually is not, so a miss there is expected and harmless.
-    const prefix = hash?.toLowerCase();
-    if (prefix && prefix.length >= 8) {
-      return models.find((model) => model.hash?.startsWith(prefix)) ?? null;
-    }
-    return null;
-  }
-
   const settings = $derived(
     [
       ["seed", fields.seed],
@@ -81,13 +58,17 @@
     ].filter((entry): entry is [string, string | number] => entry[1] !== undefined),
   );
 
-  const checkpoint = $derived(local(fields.model_version_id, fields.model_hash));
+  const checkpoint = $derived(fields.forgeui_model);
+
+  /** What the source called it, and whether that is all there is to go on. */
+  const linkTitle = (name: string | undefined, model: LibraryModel) =>
+    model.matched_by === "name" ? `${name} · matched by file name only` : name;
 
   /** In the app, unless the click asked for a new tab. */
-  function openModel(event: MouseEvent, hash: string) {
+  function openModel(event: MouseEvent, id: string) {
     if (opensElsewhere(event)) return;
     event.preventDefault();
-    navigate(`/models/${hash}`);
+    navigate(`/models/${id}`);
   }
 
   async function copy(text: string, what: string) {
@@ -127,11 +108,12 @@
     <div class="field">
       <div class="key">model</div>
       <div class="mono">
-        {#if checkpoint?.hash}
+        {#if checkpoint}
           <a
             class="link"
-            href={`/models/${checkpoint.hash}`}
-            onclick={(event) => openModel(event, checkpoint!.hash!)}
+            href={`/models/${checkpoint.id}`}
+            title={linkTitle(fields.model, checkpoint)}
+            onclick={(event) => openModel(event, checkpoint.id)}
             >{checkpoint.display_name}</a
           >
         {:else if fields.model_version_id !== undefined}
@@ -151,19 +133,20 @@
     </div>
   {/if}
 
-  {#if fields.loras && fields.loras.length > 0}
+  {#if fields.loras?.length || fields.loras_incomplete}
     <div class="field">
       <div class="key">loras</div>
       <div class="loras">
-        {#each fields.loras as lora, i (i)}
-          {@const mine = local(lora.model_version_id, lora.hash)}
+        {#each fields.loras ?? [] as lora, i (i)}
+          {@const mine = lora.forgeui_model}
           <div class="lora">
             <span class="lora-name mono">
-              {#if mine?.hash}
+              {#if mine}
                 <a
                   class="link"
-                  href={`/models/${mine.hash}`}
-                  onclick={(event) => openModel(event, mine.hash!)}>{mine.display_name}</a
+                  href={`/models/${mine.id}`}
+                  title={linkTitle(lora.name, mine)}
+                  onclick={(event) => openModel(event, mine.id)}>{mine.display_name}</a
                 >
               {:else if lora.model_version_id !== undefined}
                 <a
@@ -186,6 +169,13 @@
             {/if}
           </div>
         {/each}
+        {#if fields.loras_incomplete}
+          <span class="dim">
+            {fields.loras?.length
+              ? "there may be others that could not be read"
+              : "some may have been used that could not be read"}
+          </span>
+        {/if}
       </div>
     </div>
   {/if}

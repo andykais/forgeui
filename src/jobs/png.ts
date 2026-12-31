@@ -128,15 +128,31 @@ function toLatin1(text: string, what: string): Uint8Array {
   return bytes;
 }
 
+/**
+ * Every text chunk by keyword: `tEXt`, and the `iTXt` a writer has to use
+ * once the text holds anything outside Latin-1. A compressed one is skipped.
+ */
 export function readTextChunks(png: Uint8Array): Record<string, string> {
   const decoder = new TextDecoder("latin1");
   const out: Record<string, string> = {};
   for (const chunk of readChunks(png)) {
-    if (chunk.type !== "tEXt") continue;
+    if (chunk.type !== "tEXt" && chunk.type !== "iTXt") continue;
     const split = chunk.data.indexOf(0);
     if (split < 0) continue;
     const keyword = decoder.decode(chunk.data.subarray(0, split));
-    out[keyword] = decoder.decode(chunk.data.subarray(split + 1));
+    if (chunk.type === "tEXt") {
+      out[keyword] = decoder.decode(chunk.data.subarray(split + 1));
+      continue;
+    }
+    // Compression flag and method, then a language and a translated keyword,
+    // each ending in a zero, and the text in UTF-8.
+    if (chunk.data[split + 1] !== 0) continue;
+    const language = chunk.data.indexOf(0, split + 3);
+    const translated = language < 0 ? -1 : chunk.data.indexOf(0, language + 1);
+    if (translated < 0) continue;
+    out[keyword] = new TextDecoder().decode(
+      chunk.data.subarray(translated + 1),
+    );
   }
   return out;
 }

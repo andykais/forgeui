@@ -12,6 +12,7 @@
  * everything else stays in `source`, untouched, for the day mapping arrives.
  */
 
+import { fieldsFromGraph, loraOf } from "./comfy_graph.ts";
 import { readTextChunks } from "../jobs/png.ts";
 import { parseSidecar, type Sidecar, SidecarError } from "../jobs/sidecar.ts";
 
@@ -44,6 +45,11 @@ export interface InfotextFields {
   model_version_id?: number;
   clip_skip?: number;
   loras?: InfotextLora[];
+  /**
+   * There may be LoRAs beyond the ones listed: the graph passes a node that
+   * can add some and cannot be read. Never false, only absent.
+   */
+  loras_incomplete?: true;
 }
 
 /**
@@ -55,7 +61,9 @@ export interface InfotextFields {
 export interface InfotextLora {
   name: string;
   weight?: number;
-  /** A1111's short hash; a prefix of nothing this app computes. */
+  /** The text encoder's weight, when it was given one of its own. */
+  weight_clip?: number;
+  /** A1111's short hash, or the sha256 when this app recorded the LoRA. */
   hash?: string;
   model_version_id?: number;
 }
@@ -65,6 +73,8 @@ export interface Infotext {
   fields: InfotextFields;
   /** The original blob the fields were read out of, unmodified. */
   source: unknown;
+  /** Civitai's `meta`, when it said too little and the file said more. */
+  meta?: Record<string, unknown>;
 }
 
 /** A file this build cannot read is `unknown`, never an exception. */
@@ -390,11 +400,7 @@ export function readInfotext(bytes: Uint8Array): Infotext {
     if (embedded !== undefined) {
       const sidecar = tryParseSidecar(embedded);
       if (sidecar !== null) {
-        return {
-          format: "forgeui-sidecar",
-          fields: fieldsFromSidecar(sidecar),
-          source: sidecar,
-        };
+        return sidecarInfotext(sidecar);
       }
     }
     // SwarmUI writes JSON under the same keyword A1111 uses plain text under.
@@ -412,7 +418,7 @@ export function readInfotext(bytes: Uint8Array): Infotext {
   }
 
   const comment = exifUserComment(bytes);
-  if (comment !== null) return parseA1111(comment);
+  if (comment !== null) return trySwarmUi(comment) ?? parseA1111(comment);
   return NO_INFOTEXT;
 }
 
@@ -433,43 +439,187 @@ function tryParseSidecar(text: string): Sidecar | null {
   }
 }
 
-function fieldsFromSidecar(sidecar: Sidecar): InfotextFields {
-  const fields: InfotextFields = {};
-  const params = sidecar.params;
+/** Params that have a field of their own; the rest are the workflow's. */
+const PARAM_FIELDS = new Set([
+  "prompt",
+  "negative",
+  "negative_prompt",
+  "seed",
+  "steps",
+  "cfg",
+  "denoise",
+  "sampler",
+  "scheduler",
+  "size",
+  "model",
+  "loras",
+]);
+
+/**
+ * One of this app's own sidecars, as the fields any other source gives. The
+ * params say what was asked for and the queued graph what ran, and they
+ * differ: a workflow can fix its sampler in the graph, or have a turbo switch
+ * that swaps the steps. So the prompt, seed and size are the params' and the
+ * settings the graph's, each filling in what the other lacks.
+ */
+export function fieldsFromSidecar(sidecar: Sidecar): InfotextFields {
+  const { params } = sidecar;
   const str = (key: string) => {
     const value = params[key];
     return typeof value === "string" && value.length > 0 ? value : undefined;
   };
-  const num = (key: string) => {
-    const value = params[key];
-    return typeof value === "number" && Number.isFinite(value)
-      ? value
-      : undefined;
+  const num = (value: unknown) =>
+    typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  const hashOf = (name: string | undefined) =>
+    sidecar.models.find((entry) => entry.name === name)?.hash
+      ?.replace(/^sha256:/, "");
+
+  const ran = fieldsFromGraph(sidecar.api_graph);
+  const model = ran.model ??
+    (sidecar.models.find((entry) =>
+      entry.role === "checkpoint" || entry.role === "unet"
+    ) ?? sidecar.models.find((entry) => entry.role !== "lora"))?.name;
+  const size = Array.isArray(params.size) ? params.size : [];
+  const loras = ran.loras ?? lorasInParams(params.loras) ??
+    sidecar.models.filter((entry) => entry.role === "lora")
+      .map((entry) => ({ name: entry.name }));
+
+  const fields: InfotextFields = {
+    prompt: str("prompt") ?? ran.prompt,
+    negative_prompt: str("negative") ?? str("negative_prompt") ??
+      ran.negative_prompt,
+    seed: num(params.seed) ?? ran.seed,
+    steps: ran.steps ?? num(params.steps),
+    cfg: ran.cfg ?? num(params.cfg),
+    sampler: ran.sampler ?? str("sampler"),
+    scheduler: ran.scheduler ?? str("scheduler"),
+    denoise: ran.denoise ?? num(params.denoise),
+    width: num(size[0]) ?? ran.width,
+    height: num(size[1]) ?? ran.height,
+    model,
+    model_hash: hashOf(model),
+    loras_incomplete: ran.loras_incomplete,
+    loras: loras.length === 0 ? undefined : loras.map((lora) => {
+      const hash = hashOf(lora.name);
+      return hash === undefined ? lora : { ...lora, hash };
+    }),
   };
-  const set = <K extends keyof InfotextFields>(
-    key: K,
-    value: InfotextFields[K] | undefined,
-  ) => {
-    if (value !== undefined) fields[key] = value;
+  return Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== undefined),
+  );
+}
+
+function lorasInParams(value: unknown): InfotextLora[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const num = (weight: unknown) =>
+    typeof weight === "number" ? weight : undefined;
+  return records(value).filter((row) => typeof row.name === "string")
+    .map((row) =>
+      loraOf(
+        row.name as string,
+        num(row.strength_model),
+        num(row.strength_clip),
+      )
+    );
+}
+
+/**
+ * What a sample was made with, in the one shape every source is read into
+ * (§8.3): the same fields for an output of this app, a Civitai import and a
+ * file that carried its own settings.
+ */
+export interface Generation extends InfotextFields {
+  /** What the fields were read from. */
+  from: InfotextFormat;
+  /** The ForgeUI workflow that made it, when one did. */
+  workflow?: { id: string; name: string };
+  /** That workflow's own params, the ones with no field above. */
+  workflow_params?: Record<string, unknown>;
+}
+
+export function generationFromSidecar(sidecar: Sidecar): Generation {
+  const rest = Object.entries(sidecar.params).filter(([key, value]) =>
+    !PARAM_FIELDS.has(key) && value !== null && value !== ""
+  );
+  const { workflow } = sidecar;
+  return {
+    from: "forgeui-sidecar",
+    ...(workflow === null
+      ? {}
+      : { workflow: { id: workflow.id, name: workflow.name } }),
+    ...fieldsFromSidecar(sidecar),
+    ...(rest.length === 0 ? {} : { workflow_params: Object.fromEntries(rest) }),
   };
-  set("prompt", str("prompt"));
-  set("negative_prompt", str("negative") ?? str("negative_prompt"));
-  set("seed", num("seed"));
-  set("steps", num("steps"));
-  set("cfg", num("cfg"));
-  set("denoise", num("denoise"));
-  set("sampler", str("sampler"));
-  set("scheduler", str("scheduler"));
-  const model = sidecar.models.find((entry) => entry.role !== "lora");
-  if (model) {
-    fields.model = model.name;
-    if (model.hash) fields.model_hash = model.hash;
+}
+
+/**
+ * A stored `raw` read again from the blob it came from, with today's parser:
+ * the blob is the record and `fields` only ever a reading of it. Null when
+ * there is no format, or no blob it can be read from.
+ */
+export function rereadInfotext(raw: Record<string, unknown>): Infotext | null {
+  const { meta } = raw;
+  const read = rereadSource(raw.format, raw.source);
+  return read === null || typeof meta !== "object" || meta === null
+    ? read
+    : withMeta(read, meta as Record<string, unknown>);
+}
+
+/** A file's own settings, with what Civitai knew about it over them. */
+function withMeta(file: Infotext, meta: Record<string, unknown>): Infotext {
+  return {
+    ...file,
+    fields: { ...file.fields, ...parseCivitaiMeta(meta).fields },
+    meta,
+  };
+}
+
+/**
+ * What is already known about a picture, or what its file says when that is
+ * more. Civitai's `meta` can hold as little as a size, on a file that still
+ * carries its prompt; both blobs are kept then.
+ */
+export function orFromFile(known: Infotext, bytes: Uint8Array): Infotext {
+  const tells = ({ fields }: Infotext) =>
+    fields.prompt !== undefined || fields.seed !== undefined ||
+    fields.steps !== undefined;
+  if (tells(known)) return known;
+  const file = readInfotext(bytes);
+  if (known.format === "unknown") return file;
+  if (!tells(file)) return known;
+  return known.format === "civitai-meta"
+    ? withMeta(file, known.source as Record<string, unknown>)
+    : file;
+}
+
+function rereadSource(format: unknown, source: unknown): Infotext | null {
+  if (typeof source === "string") {
+    return format === "a1111-infotext" ? parseA1111(source) : null;
   }
-  const loras = sidecar.models
-    .filter((entry) => entry.role === "lora")
-    .map((entry) => ({ name: entry.name }));
-  if (loras.length > 0) fields.loras = loras;
-  return fields;
+  if (typeof source !== "object" || source === null) return null;
+  const record = source as Record<string, unknown>;
+  switch (format) {
+    case "civitai-meta":
+      return parseCivitaiMeta(record);
+    case "a1111-infotext":
+      return swarmUi(record);
+    case "comfyui-workflow":
+      return comfyWorkflow(record.prompt, record.workflow);
+    case "forgeui-sidecar": {
+      const sidecar = tryParseSidecar(JSON.stringify(record));
+      return sidecar === null ? null : sidecarInfotext(sidecar);
+    }
+    default:
+      return null;
+  }
+}
+
+function sidecarInfotext(sidecar: Sidecar): Infotext {
+  return {
+    format: "forgeui-sidecar",
+    fields: fieldsFromSidecar(sidecar),
+    source: sidecar,
+  };
 }
 
 /**
@@ -485,7 +635,11 @@ function trySwarmUi(text: string): Infotext | null {
     return null;
   }
   if (typeof parsed !== "object" || parsed === null) return null;
-  const params = (parsed as Record<string, unknown>).sui_image_params;
+  return swarmUi(parsed as Record<string, unknown>);
+}
+
+function swarmUi(parsed: Record<string, unknown>): Infotext | null {
+  const params = parsed.sui_image_params;
   if (typeof params !== "object" || params === null) return null;
   const record = params as Record<string, unknown>;
 
@@ -516,31 +670,45 @@ function trySwarmUi(text: string): Infotext | null {
   set("width", num("width"));
   set("height", num("height"));
   set("model", str("model"));
+  // Two lists in step, the weights as numbers or as text.
+  if (Array.isArray(record.loras)) {
+    const weights = Array.isArray(record.loraweights) ? record.loraweights : [];
+    const loras = record.loras.flatMap((name, i) => {
+      if (typeof name !== "string") return [];
+      const weight = weights[i] === undefined ? NaN : Number(weights[i]);
+      return [loraOf(
+        name,
+        Number.isFinite(weight) ? weight : undefined,
+        undefined,
+      )];
+    });
+    if (loras.length > 0) fields.loras = loras;
+  }
   return { format: "a1111-infotext", fields, source: parsed };
 }
 
 /**
  * ComfyUI writes the API graph under `prompt` and the editor graph under
- * `workflow`. Neither says which node held the prompt, so nothing is guessed:
- * the graph is kept whole and the fields stay empty. Mapping a graph back
- * onto params is the later phase §8.3 describes.
+ * `workflow`. The fields are what the API graph's own links lead to
+ * (`comfy_graph.ts`); both graphs are kept whole beside them.
  */
-function comfyWorkflow(
-  prompt: string | undefined,
-  workflow: string | undefined,
-): Infotext {
-  const json = (text: string | undefined) => {
-    if (text === undefined) return undefined;
-    try {
-      return JSON.parse(text) as unknown;
-    } catch {
-      return text;
+function comfyWorkflow(prompt: unknown, workflow: unknown): Infotext {
+  const json = (value: unknown) => {
+    if (typeof value !== "string") return value;
+    // Python writes NaN for a node that is never cached; JSON has no such
+    // thing, and one of them is no reason to lose the graph.
+    for (const text of [value, value.replace(/([[:,]\s*)NaN\b/g, "$1null")]) {
+      try {
+        return JSON.parse(text) as unknown;
+      } catch { /* the next reading, or the text itself */ }
     }
+    return value;
   };
+  const graph = json(prompt);
   return {
     format: "comfyui-workflow",
-    fields: {},
-    source: { prompt: json(prompt), workflow: json(workflow) },
+    fields: fieldsFromGraph(graph),
+    source: { prompt: graph, workflow: json(workflow) },
   };
 }
 

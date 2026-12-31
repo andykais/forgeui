@@ -23,6 +23,7 @@ import type {
   StoredInputView,
   SubmitJob,
 } from "./forgeui.ts";
+import type { LibraryModel } from "../models/match.ts";
 import type { LlmHost } from "./llm.ts";
 import { describeError } from "./llm.ts";
 import { type OnTimeout, runRound } from "./round.ts";
@@ -76,6 +77,8 @@ const failure = (cause: unknown) => ({
 /** A sample strip is a handful of pictures to compare, so smaller still. */
 const DEFAULT_SAMPLE_EDGE = 512;
 const DEFAULT_SAMPLE_PREVIEWS = 4;
+/** Some models have hundreds, and each is a prompt long. */
+const DEFAULT_SAMPLE_LIMIT = 10;
 
 const textBlock = (value: string) => ({ type: "text" as const, text: value });
 
@@ -108,17 +111,32 @@ async function findModel(
     null;
 }
 
-/** An import's generation data minus the prompt, which is listed beside it. */
-function generationOf(sample: SampleRow): Record<string, unknown> | undefined {
-  if (!sample.raw) return undefined;
-  const { prompt: _listed, ...rest } = sample.raw.fields;
-  return Object.keys(rest).length > 0
-    ? { from: sample.raw.format, ...rest }
-    : undefined;
+/**
+ * A model or LoRA with the library's as the one thing a job wants of it, its
+ * name; and not at all when its file is gone, since no job could use it. One
+ * found by name alone says so, because it is a guess.
+ */
+function nameLibraryModel<T extends { forgeui_model?: LibraryModel }>(
+  { forgeui_model, ...rest }: T,
+) {
+  if (!forgeui_model?.present) return rest;
+  return {
+    ...rest,
+    forgeui_model: forgeui_model.name,
+    ...(forgeui_model.matched_by === "name" && {
+      forgeui_model_match: "name" as const,
+    }),
+  };
 }
 
-/** One sample as the tools describe it: where it came from, what made it. */
-function sampleEntry(sample: SampleRow) {
+/**
+ * One sample as the tools describe it. `generation` is the server's: one
+ * shape for an output, an import and a file, and null when nothing recorded
+ * how the picture was made.
+ */
+async function sampleEntry(forge: ForgeUi, sample: SampleRow) {
+  const { path, media_url } = await forge.absolutize(sample);
+  const { generation } = sample;
   return {
     id: sample.id,
     kind: sample.kind,
@@ -129,16 +147,13 @@ function sampleEntry(sample: SampleRow) {
       : sample.reusable
       ? "promoted from an output"
       : "added as a file",
-    // What made it: the params of a promotion, or what the source said
-    // for an import — prompt, negative, seed, steps, cfg, sampler, the
-    // model and the LoRAs with their weights. The settings a sample was
-    // made with are the best evidence of what a LoRA wants.
-    prompt: typeof sample.params?.prompt === "string"
-      ? sample.params.prompt
-      : typeof sample.raw?.fields.prompt === "string"
-      ? sample.raw.fields.prompt
-      : undefined,
-    generation: generationOf(sample),
+    path,
+    media_url,
+    generation: generation && {
+      ...nameLibraryModel(generation),
+      ...(generation.loras &&
+        { loras: generation.loras.map(nameLibraryModel) }),
+    },
   };
 }
 
@@ -389,26 +404,45 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
       "checkpoint or LoRA does — imported from where it was published, " +
       "added as a file, or promoted from one of its outputs. Look " +
       "before choosing a LoRA or its strength: the samples say what it is " +
-      "for far better than its name. Returns each sample's origin and, " +
-      "where the source recorded it, how it was made — prompt, negative, " +
-      "seed, steps, cfg, sampler, the checkpoint, and the LoRAs with their " +
-      "weights, which is the best guide to a LoRA's useful strength — " +
-      "followed by a small " +
-      "preview of the first `previews` of them. Name the model as the listings " +
+      "for far better than its name. Returns each sample's origin, file and " +
+      "`generation`: how it was made, in the same fields whether it is an " +
+      "output, an import or a file — prompt, negative_prompt, seed, steps, " +
+      "cfg, sampler, scheduler, denoise, width, height, model, and loras " +
+      "as {name, weight}, the best guide to a LoRA's useful strength. " +
+      "`model` and a LoRA's `name` are what the source called them; " +
+      "`forgeui_model`, beside either, is the `name` to pass to generate, " +
+      "there only when that model is in this library. With " +
+      '`forgeui_model_match: "name"` it was found by its file name alone, ' +
+      "with no hash or version id to confirm it: check it is the same " +
+      "model, by its base and what it is for, before relying on it. A " +
+      "field its source did not record is left out, " +
+      "`loras_incomplete: true` means LoRAs beyond the ones listed may have " +
+      "been used, and `generation` is " +
+      "null when nothing was. One made here also has its `workflow` and " +
+      "that workflow's other params in `workflow_params`. Newest first, " +
+      "10 at a time unless `limit` says otherwise: `has_more` says there " +
+      "are others, `offset` reads on, and `sample_count` is the total. " +
+      "A small preview follows for the first `previews` of them. Name the model as the listings " +
       "do (`name`), or by its hash. add_model_sample adds one.",
     inputSchema: z.strictObject({
       model: z.string().describe(
         "the `name` from list_checkpoints or list_loras, or the model's hash",
       ),
+      limit: z.number().int().min(1).optional().describe(
+        "return at most this many samples, default 10",
+      ),
+      offset: z.number().int().min(0).optional().describe(
+        "skip this many first, to read on after `has_more`; default 0",
+      ),
       previews: z.number().int().min(0).max(24).optional().describe(
-        "how many of the samples to attach a picture of, default 4; every " +
-          "sample is listed either way, and 0 attaches none",
+        "how many of the samples returned to attach a picture of, default " +
+          "4; 0 attaches none",
       ),
       max_edge: z.number().int().min(128).max(2048).optional().describe(
         "longest edge of each preview in pixels, default 512",
       ),
     }),
-  }, async ({ model, previews, max_edge }) => {
+  }, async ({ model, limit, offset, previews, max_edge }) => {
     try {
       const row = await findModel(forge, model);
       if (!row) {
@@ -420,11 +454,15 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
       const detail = await forge.get<{ samples?: SampleRow[] }>(
         `/api/models/${encodeURIComponent(row.id)}`,
       );
-      const samples = detail.samples ?? [];
+      const all = detail.samples ?? [];
+      const start = offset ?? 0;
+      const end = start + (limit ?? DEFAULT_SAMPLE_LIMIT);
+      const samples = all.slice(start, end);
       const listing = {
         model: row.name,
         display_name: row.display_name,
-        sample_count: samples.length,
+        sample_count: all.length,
+        has_more: all.length > end,
         output_count: row.output_count,
         summary: row.summary ?? undefined,
         notes: row.notes ?? undefined,
@@ -440,13 +478,15 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
               row.source?.version?.description_text?.trim()
           ? row.source.model.description_text.trim()
           : undefined,
-        note: samples.length === 0
+        note: all.length === 0
           ? row.hash === null
             ? "this model is still being hashed; samples belong to a hash"
             : "no samples yet — search_gallery with `model` set to this " +
               "name finds what it has made here instead"
           : undefined,
-        samples: samples.map(sampleEntry),
+        samples: await Promise.all(
+          samples.map((sample) => sampleEntry(forge, sample)),
+        ),
       };
       const shown = samples.slice(0, previews ?? DEFAULT_SAMPLE_PREVIEWS);
       const content: ReturnType<typeof mediaBlock | typeof textBlock>[] = [
@@ -553,13 +593,12 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
         added = !before.some((entry) => entry.id === sample.id);
       }
       const sample_count = (await samplesNow()).length;
-      const { path, media_url } = await forge.absolutize(sample);
       return text({
         model: row.name,
         display_name: row.display_name,
         added,
         sample_count,
-        sample: { ...sampleEntry(sample), path, media_url },
+        sample: await sampleEntry(forge, sample),
       });
     } catch (cause) {
       return failure(cause);

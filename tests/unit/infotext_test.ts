@@ -1,13 +1,21 @@
 import { assertEquals } from "@std/assert";
 import {
   exifUserComment,
+  generationFromSidecar,
   type InfotextFields,
+  orFromFile,
   parseA1111,
   parseCivitaiMeta,
   readInfotext,
+  rereadInfotext,
 } from "../../src/media/infotext.ts";
 import { buildSidecar, serializeSidecarAscii } from "../../src/jobs/sidecar.ts";
-import { withTextChunk } from "../../src/jobs/png.ts";
+import { fieldsFromGraph } from "../../src/media/comfy_graph.ts";
+import {
+  readChunks,
+  serializeChunks,
+  withTextChunk,
+} from "../../src/jobs/png.ts";
 import { tinyPng } from "../fixtures/png.ts";
 
 const blank = () => tinyPng({ width: 1, height: 1 });
@@ -241,6 +249,8 @@ Deno.test("readInfotext: SwarmUI's JSON under the same keyword", () => {
         cfgscale: 7,
         seed: 99,
         model: "flux-dev",
+        loras: ["grain", "fog"],
+        loraweights: ["0.7", "1"],
         width: 1024,
         height: 768,
       },
@@ -252,9 +262,13 @@ Deno.test("readInfotext: SwarmUI's JSON under the same keyword", () => {
   assertEquals(fields.cfg, 7);
   assertEquals(fields.width, 1024);
   assertEquals(fields.model, "flux-dev");
+  assertEquals(fields.loras, [
+    { name: "grain", weight: 0.7 },
+    { name: "fog", weight: 1 },
+  ]);
 });
 
-Deno.test("readInfotext: ComfyUI keeps the graph and guesses no fields", () => {
+Deno.test("readInfotext: a ComfyUI graph that saves nothing keeps the graph, with no fields", () => {
   const png = withTextChunk(
     blank(),
     "prompt",
@@ -265,6 +279,271 @@ Deno.test("readInfotext: ComfyUI keeps the graph and guesses no fields", () => {
   assertEquals(fields, {});
   const graph = source as { prompt: Record<string, unknown> };
   assertEquals(Object.keys(graph.prompt), ["3"]);
+});
+
+/** A LoRA'd KSampler graph as the editor queues it, seed wired in. */
+const COMFY_GRAPH = {
+  "1": {
+    class_type: "CheckpointLoaderSimple",
+    inputs: { ckpt_name: "base.safetensors" },
+  },
+  "2": {
+    class_type: "LoraLoader",
+    inputs: {
+      model: ["1", 0],
+      clip: ["1", 1],
+      lora_name: "first.safetensors",
+      strength_model: 0.8,
+      strength_clip: 0.8,
+    },
+  },
+  "3": {
+    class_type: "LoraLoader",
+    inputs: {
+      model: ["2", 0],
+      clip: ["2", 1],
+      lora_name: "second.safetensors",
+      strength_model: 0.5,
+      strength_clip: 1,
+    },
+  },
+  "4": {
+    class_type: "CLIPTextEncode",
+    inputs: { text: "a heron", clip: ["3", 1] },
+  },
+  "5": {
+    class_type: "CLIPTextEncode",
+    inputs: { text: "blurry", clip: ["3", 1] },
+  },
+  "6": {
+    class_type: "ControlNetApplyAdvanced",
+    inputs: { positive: ["4", 0], negative: ["5", 0], strength: 1 },
+  },
+  "7": {
+    class_type: "EmptyLatentImage",
+    inputs: { width: 832, height: 1216, batch_size: 1 },
+  },
+  "8": { class_type: "PrimitiveInt", inputs: { value: 77 } },
+  "9": {
+    class_type: "KSampler",
+    inputs: {
+      model: ["3", 0],
+      positive: ["6", 0],
+      negative: ["6", 1],
+      latent_image: ["7", 0],
+      seed: ["8", 0],
+      steps: 24,
+      cfg: 6.5,
+      sampler_name: "dpmpp_2m",
+      scheduler: "karras",
+      denoise: 1,
+    },
+  },
+  "10": { class_type: "VAEDecode", inputs: { samples: ["9", 0] } },
+  "11": { class_type: "SaveImage", inputs: { images: ["10", 0] } },
+};
+
+const COMFY_FIELDS: InfotextFields = {
+  prompt: "a heron",
+  negative_prompt: "blurry",
+  cfg: 6.5,
+  model: "base.safetensors",
+  loras: [
+    { name: "first.safetensors", weight: 0.8 },
+    { name: "second.safetensors", weight: 0.5, weight_clip: 1 },
+  ],
+  seed: 77,
+  sampler: "dpmpp_2m",
+  steps: 24,
+  scheduler: "karras",
+  denoise: 1,
+  width: 832,
+  height: 1216,
+};
+
+Deno.test("readInfotext: a ComfyUI graph is read by following its links", () => {
+  // Python's NaN, which ComfyUI writes and JSON does not have.
+  const text = JSON.stringify(COMFY_GRAPH).replace(
+    '"batch_size":1',
+    '"batch_size":1,"is_changed":[NaN]',
+  );
+  const { format, fields, source } = readInfotext(
+    withTextChunk(blank(), "prompt", text),
+  );
+  assertEquals(format, "comfyui-workflow");
+  assertEquals(fields, COMFY_FIELDS);
+  // Read again from what was stored, the same.
+  assertEquals(rereadInfotext({ format, source })?.fields, COMFY_FIELDS);
+});
+
+Deno.test("a ComfyUI graph leaves out what its links do not settle", () => {
+  const combined = {
+    ...COMFY_GRAPH,
+    "6": {
+      class_type: "ConditioningCombine",
+      inputs: { conditioning_1: ["4", 0], conditioning_2: ["5", 0] },
+    },
+  };
+  const fields = fieldsFromGraph(combined);
+  assertEquals(fields.prompt, undefined);
+  assertEquals(fields.seed, 77);
+
+  // Two samplers, each with its own save: nothing says which made the file.
+  assertEquals(
+    fieldsFromGraph({
+      ...COMFY_GRAPH,
+      "12": COMFY_GRAPH["9"],
+      "13": { class_type: "VAEDecode", inputs: { samples: ["12", 0] } },
+      "14": { class_type: "SaveImage", inputs: { images: ["13", 0] } },
+    }),
+    {},
+  );
+  // A loop ends, rather than hanging the page that asked.
+  fieldsFromGraph({
+    ...COMFY_GRAPH,
+    "2": { class_type: "LoraLoader", inputs: { model: ["3", 0] } },
+    "8": { class_type: "PrimitiveInt", inputs: { value: ["8", 0] } },
+  });
+  assertEquals(fieldsFromGraph("not a graph"), {});
+});
+
+Deno.test("a ComfyUI graph: a node with several outputs settles none of them", () => {
+  const config = (inputs: Record<string, unknown>, wired: object) =>
+    fieldsFromGraph({
+      ...COMFY_GRAPH,
+      "8": { class_type: "Config", inputs },
+      "9": {
+        ...COMFY_GRAPH["9"],
+        inputs: { ...COMFY_GRAPH["9"].inputs, ...wired },
+      },
+    });
+  const fields = config({ steps: 30, cfg: 4, seed: 999 }, {
+    steps: ["8", 0],
+    cfg: ["8", 1],
+    seed: ["8", 2],
+  });
+  assertEquals([fields.steps, fields.cfg, fields.seed], [
+    undefined,
+    undefined,
+    undefined,
+  ]);
+  // A seed node has the one setting, and only a seed is read from it.
+  assertEquals(config({ seed: 999 }, { seed: ["8", 0] }).seed, 999);
+  assertEquals(config({ seed: 999 }, { steps: ["8", 0] }).steps, undefined);
+});
+
+Deno.test("a ComfyUI graph: prompts from text nodes and per-encoder prompts", () => {
+  const prompt = (encoder: Record<string, unknown>, text = {}) =>
+    fieldsFromGraph({
+      ...COMFY_GRAPH,
+      "4": { class_type: "Encode", inputs: { clip: ["3", 1], ...encoder } },
+      "20": { class_type: "Text Multiline", inputs: text },
+    }).prompt;
+  assertEquals(prompt({ text: ["20", 0] }, { text: "a fox" }), "a fox");
+  assertEquals(prompt({ clip_l: "", t5xxl: "a fox" }), "a fox");
+  assertEquals(prompt({ clip_l: "a fox", t5xxl: "a fox" }), "a fox");
+  assertEquals(prompt({ clip_l: "fox", t5xxl: "a fox in snow" }), undefined);
+});
+
+Deno.test("a ComfyUI graph says when its LoRAs may not be all of them", () => {
+  const first = { name: "first.safetensors", weight: 0.8 };
+  // Node 3, between the first LoRA and the sampler, is each of these.
+  const through = (class_type: string, inputs: Record<string, unknown>) => {
+    const { loras, loras_incomplete, model } = fieldsFromGraph({
+      ...COMFY_GRAPH,
+      "3": { class_type, inputs },
+    });
+    return { loras, loras_incomplete, model };
+  };
+  const model = "base.safetensors";
+  assertEquals(
+    through("Power Lora Loader (rgthree)", {
+      model: ["2", 0],
+      PowerLoraLoaderHeaderWidget: { type: "PowerLoraLoaderHeaderWidget" },
+      lora_1: { on: true, lora: "b.safetensors", strength: 0.8 },
+      lora_2: { on: false, lora: "off.safetensors", strength: 1 },
+      lora_3: { on: true, lora: "c.safetensors", strength: 1, strengthTwo: 0 },
+    }),
+    {
+      loras: [first, { name: "b.safetensors", weight: 0.8 }, {
+        name: "c.safetensors",
+        weight: 1,
+        weight_clip: 0,
+      }],
+      loras_incomplete: undefined,
+      model,
+    },
+  );
+  assertEquals(through("ModelSamplingSD3", { model: ["2", 0], shift: 3 }), {
+    loras: [first],
+    loras_incomplete: undefined,
+    model,
+  });
+  assertEquals(
+    through("CR Apply LoRA Stack", { model: ["2", 0], lora_stack: ["8", 0] }),
+    { loras: [first], loras_incomplete: true, model },
+  );
+  assertEquals(
+    through("ModelMergeSimple", { model1: ["2", 0], model2: ["1", 0] }),
+    { loras: undefined, loras_incomplete: true, model: undefined },
+  );
+});
+
+Deno.test("orFromFile: a Civitai meta with only a size gives way to the file", () => {
+  const png = withTextChunk(blank(), "parameters", "a fox\nSteps: 9, Seed: 4");
+  const thin = parseCivitaiMeta({ Size: "34x9" });
+  const raw = orFromFile(thin, png);
+  const fields = { prompt: "a fox", steps: 9, seed: 4, width: 34, height: 9 };
+  assertEquals(raw.format, "a1111-infotext");
+  assertEquals(raw.fields, fields);
+  assertEquals(raw.meta, { Size: "34x9" });
+  assertEquals(rereadInfotext({ ...raw })?.fields, fields);
+  // One that says something stands, and so does a thin one on a bare file.
+  const full = parseCivitaiMeta({ prompt: "a hen" });
+  assertEquals(orFromFile(full, png), full);
+  assertEquals(orFromFile(thin, blank()), thin);
+});
+
+Deno.test("readInfotext: text outside Latin-1, in an iTXt chunk", () => {
+  const body = new TextEncoder().encode(
+    "parameters\0\0\0\0\0een reiger 鷺\nSteps: 9, Seed: 4",
+  );
+  const chunks = readChunks(blank());
+  chunks.splice(1, 0, { type: "iTXt", data: body });
+  const { fields } = readInfotext(serializeChunks(chunks));
+  assertEquals(fields.prompt, "een reiger 鷺");
+  assertEquals(fields.steps, 9);
+});
+
+Deno.test("generationFromSidecar: settings from the graph that ran, the rest from the params", () => {
+  const generation = generationFromSidecar(buildSidecar({
+    job_id: "01JOB",
+    created_at: new Date(0),
+    workflow: { id: "w", name: "W", hash: "h", family: null, kind: "image" },
+    params: {
+      prompt: "asked for",
+      seed: 77,
+      size: [832, 1216],
+      // The turbo switch is on: these 50 steps are not the ones that ran.
+      steps: 50,
+      turbo: true,
+      loras: [{ name: "first.safetensors", strength_model: 0.8 }],
+    },
+    models: [{ role: "lora", name: "first.safetensors", hash: "sha256:ab" }],
+    api_graph: COMFY_GRAPH,
+    outputs: [{ file: "a.png", kind: "image" }],
+  }));
+  assertEquals(generation, {
+    ...COMFY_FIELDS,
+    from: "forgeui-sidecar",
+    workflow: { id: "w", name: "W" },
+    prompt: "asked for",
+    loras: [
+      { name: "first.safetensors", weight: 0.8, hash: "ab" },
+      { name: "second.safetensors", weight: 0.5, weight_clip: 1 },
+    ],
+    workflow_params: { turbo: true },
+  });
 });
 
 Deno.test("readInfotext: our own sidecar wins over everything else", () => {

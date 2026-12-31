@@ -1365,9 +1365,67 @@ page whose own bytes carry settings (A1111 infotext, SwarmUI, ComfyUI, or one
 of this app's PNGs). The sample view on the API carries `raw: {format,
 fields}` — read from the sidecar, never from a column, so a sample imported
 before the parser improved is read with today's parser — and the sample
-viewer shows it beside the picture: prompt and negative with a copy button,
+viewer shows it, or a promotion's params, beside the picture: prompt and
+negative with a copy button,
 the checkpoint and LoRAs (linked to their page here when the library has
 them, to Civitai otherwise), and the settings.
+
+**`generation`: one shape for every sample.** Beside `raw` the sample view
+carries what made the picture in the same fields whether it is a promotion,
+an import or a file, and it is what `forge mcp` hands an agent:
+
+```json
+"generation": {
+  "from": "forgeui-sidecar",
+  "workflow": { "id": "sd15", "name": "SD 1.5" },
+  "prompt": "…", "negative_prompt": "…", "seed": 7, "steps": 20, "cfg": 7,
+  "sampler": "euler", "scheduler": "normal", "denoise": 1,
+  "width": 512, "height": 512, "model": "…safetensors", "model_hash": "…",
+  "loras": [ { "name": "…safetensors", "weight": 0.6, "hash": "…" } ],
+  "workflow_params": { "creativity": 0.4 }
+}
+```
+
+A field nobody recorded is absent, and `generation` is null when none was.
+`from` is `raw`'s format, or `forgeui-sidecar` for a promotion. `workflow`
+and `workflow_params`, the params with no field of their own, are there only
+for what this app made. Its prompt, seed and size come from the params and its
+settings from the queued graph, which is what ran: a workflow can fix its
+sampler there, or have a turbo switch that swaps the steps. A LoRA has
+`weight_clip` only when the text encoder's weight differs.
+
+**`forgeui_model`** stands beside `model`, and in each of the `loras`, when
+the library has that model (`src/models/match.ts`): `{ id, name,
+display_name, present, matched_by }`, found when the sample is read, so a
+model downloaded later links too. `matched_by` is what found it:
+
+- `hash`: a hash of the file. One of the whole file that matches nothing rules
+  out a hashed file of the same name.
+- `version`: Civitai's version id. The name only picks among that version's
+  files; an id the library does not have links nothing.
+- `name`: the file name, for want of the other two, with or without its
+  extension and its folder. Two different folders are two models, and a name
+  every trainer writes (`pytorch_lora_weights`, `model`) needs its folder.
+
+Where two models fit, neither is linked. The viewer links the name to the
+model's page. `forge mcp` gives the agent only its `name`, which is what a job
+takes, and leaves it out when the file is gone; a match by name alone has
+`forgeui_model_match: "name"` beside it, since that one is a guess.
+
+**A ComfyUI graph is read by its links** (`src/media/comfy_graph.ts`): back
+from the saved file to the last sampler, then to the text it encoded, the
+LoRAs, the loader and the schedule. Where a link leads to something the
+reader does not know, or the file could have come from either of two samplers,
+the field is left out, never guessed. The LoRAs it could read are listed with
+`loras_incomplete: true` when the way to the loader passes a node that may
+have added others: a merge, a LoRA stack, or a LoRA node it cannot read.
+
+**Older samples** are brought up to date once, in the background at boot
+(`file_migrations`: `sample-generation-1`). One with no `raw` has its own file
+read for settings; one with a `raw` has its fields read again from the stored
+blob, and its file read too when they hold no prompt, seed or steps. Civitai's
+`meta` can be as little as a size; it is then kept as `raw.meta` beside what
+the file said, here and in `forge models`. Their sidecars are rewritten; the media is not touched.
 
 ---
 

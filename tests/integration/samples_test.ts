@@ -173,6 +173,91 @@ Deno.test("a dropped picture that carries its settings brings them along", async
   });
 });
 
+Deno.test("samples from before the app read their settings are migrated once", async () => {
+  await withSamples(async ({ app, hashes }) => {
+    const hash = hashes.get(LORA)!;
+    const drop = async (parameters: string | null, width: number) => {
+      const png = tinyPng({ width, height: 16 });
+      const bytes = parameters === null
+        ? png
+        : withTextChunk(png, "parameters", parameters);
+      return await (await upload(
+        app,
+        hash,
+        new File([bytes as BlobPart], "a.png"),
+      ))
+        .json() as SampleView;
+    };
+    const rewrite = async (sample: SampleView, raw: unknown) => {
+      const path = join(app.paths.root, sample.sidecar_path);
+      const sidecar = parseSidecar(await Deno.readTextFile(path));
+      await Deno.writeTextFile(path, JSON.stringify({ ...sidecar, raw }));
+    };
+    const rawOf = async (sample: SampleView) =>
+      parseSidecar(
+        await Deno.readTextFile(join(app.paths.root, sample.sidecar_path)),
+      ).raw as { format: string; fields: Record<string, unknown> } | null;
+
+    // As they were left: one whose file nobody read, one read by a parser
+    // that knew less, one with nothing to find, and one whose file is gone.
+    const unread = await drop("a fox\nSteps: 24, Seed: 42", 10);
+    const partial = await drop("a hen\nSteps: 9, Seed: 5", 11);
+    const plain = await drop(null, 12);
+    const lost = await drop("a cat\nSteps: 3, Seed: 1", 13);
+    await rewrite(unread, null);
+    await rewrite(partial, {
+      format: "a1111-infotext",
+      fields: { prompt: "a hen" },
+      source: "a hen\nSteps: 9, Seed: 5",
+    });
+    await rewrite(lost, null);
+    // Civitai said its size and nothing else, and the file more than that.
+    const thin = await drop("a dog\nSteps: 7, Seed: 8", 14);
+    await rewrite(thin, {
+      format: "civitai-meta",
+      fields: { width: 34, height: 9 },
+      source: { Size: "34x9" },
+    });
+    // Not a sidecar, and never will be: passed over, not tried every start.
+    const broken = await drop("an owl\nSteps: 2, Seed: 2", 15);
+    await Deno.writeTextFile(join(app.paths.root, broken.sidecar_path), "{");
+    await Deno.remove(join(app.paths.root, lost.path));
+
+    // The boot pass ran before any of them existed; run it as an upgrade.
+    app.db.exec("DELETE FROM file_migrations WHERE name LIKE 'sample-%'");
+    assertEquals(await app.samples.migrateGeneration(), {
+      updated: 3,
+      failed: 0,
+    });
+    assertEquals((await rawOf(unread))?.fields.seed, 42);
+    assertEquals((await rawOf(partial))?.fields.steps, 9);
+    assertEquals(await rawOf(plain), null);
+    assertEquals((await rawOf(thin))?.fields, {
+      prompt: "a dog",
+      steps: 7,
+      seed: 8,
+      width: 34,
+      height: 9,
+    });
+
+    const { samples } = await app.json<ModelDetail>(`/api/models/${hash}`);
+    const found = samples.find((sample) => sample.id === unread.id)!;
+    assertEquals(found.generation, {
+      from: "a1111-infotext",
+      prompt: "a fox",
+      steps: 24,
+      seed: 42,
+    });
+    // Once: a second start has nothing to do.
+    await rewrite(unread, null);
+    assertEquals(await app.samples.migrateGeneration(), {
+      updated: 0,
+      failed: 0,
+    });
+    assertEquals(await rawOf(unread), null);
+  });
+});
+
 Deno.test("the same file dropped twice is one sample", async () => {
   await withSamples(async ({ app, hashes }) => {
     const hash = hashes.get(LORA)!;

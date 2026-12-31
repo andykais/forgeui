@@ -572,7 +572,24 @@ export interface Sample {
    * own settings, read-only (§8.3, DESIGN-MODEL-IMPORT §5.3).
    */
   raw: SampleRaw | null;
+  /**
+   * The same in one shape wherever the sample came from, a promotion too,
+   * with the models the library has pointed out (§8.3).
+   */
+  generation: Generation | null;
 }
+
+/** A model a sample names, found in the library. */
+export interface LibraryModel {
+  id: string;
+  name: string;
+  display_name: string;
+  present: boolean;
+  /** By `name` alone is a guess; the page says so. */
+  matched_by: "hash" | "version" | "name";
+}
+
+export type Generation = SampleRaw["fields"] & { from: string };
 
 /** `src/media/infotext.ts`'s reading of a sample's generation data. */
 export interface SampleRaw {
@@ -591,13 +608,17 @@ export interface SampleRaw {
     model?: string;
     model_hash?: string;
     model_version_id?: number;
+    forgeui_model?: LibraryModel;
     clip_skip?: number;
     loras?: {
       name: string;
       weight?: number;
       hash?: string;
       model_version_id?: number;
+      forgeui_model?: LibraryModel;
     }[];
+    /** The graph passes a node that may have added others. */
+    loras_incomplete?: true;
   };
 }
 

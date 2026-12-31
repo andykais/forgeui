@@ -154,6 +154,7 @@ function sample(overrides: Partial<Sample> = {}): Sample {
     media_url: `/api/media/samples/${"a".repeat(64)}/01JSAMPLE.png`,
     reusable: false,
     raw: null,
+    generation: null,
     ...overrides,
   };
 }
