@@ -237,9 +237,16 @@ async function startAppWith(
     if (merged > 0) {
       log(`samples: merged ${merged} duplicate${merged === 1 ? "" : "s"}`);
     }
+    // Then what each was made with, for the ones added before the app read
+    // it out of the file, or read as much of it (§8.3).
+    return samples.migrateGeneration();
+  }).then(({ updated }) => {
+    if (updated > 0) {
+      log(`samples: read what made ${updated} of them`);
+    }
   }).catch((error) => {
     logError(
-      `could not hash the samples: ${
+      `could not bring the samples up to date: ${
         error instanceof Error ? error.message : error
       }`,
     );

@@ -1373,6 +1373,17 @@ export function sampleIdByContent(
   ).value<[string]>(modelHash, sha256)?.[0] ?? null;
 }
 
+/** Every sample's files, oldest first (`SampleStore.rereadGeneration`). */
+export function allSampleFiles(
+  db: Database,
+): { id: string; kind: string; path: string; sidecar_path: string }[] {
+  return db.prepare(
+    `SELECT id, kind, path, sidecar_path FROM samples ORDER BY id`,
+  ).values<[string, string, string, string]>().map((
+    [id, kind, path, sidecar_path],
+  ) => ({ id, kind, path, sidecar_path }));
+}
+
 /** Samples written before their files were hashed, oldest first. */
 export function samplesWithoutSha256(
   db: Database,

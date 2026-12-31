@@ -3,12 +3,15 @@ import { extname, join } from "@std/path";
 import { ulid } from "@std/ulid";
 import { type DataPaths, diskPath } from "../config/paths.ts";
 import {
+  allSampleFiles,
   clearThumbPath,
   deleteSampleRow,
+  fileMigrationDone,
   getModel,
   getSample,
   insertSample,
   listSamples,
+  markFileMigrationDone,
   type MediaSource,
   normalizeModelHash,
   type OutputRow,
@@ -33,10 +36,12 @@ import {
 import { mediaUrl } from "../outputs/store.ts";
 import { removeThumbnail, writeThumbnail } from "../media/thumbnail.ts";
 import {
+  type Generation,
+  generationFromSidecar,
   type InfotextFields,
   type InfotextFormat,
-  parseA1111,
-  parseCivitaiMeta,
+  readInfotext,
+  rereadInfotext,
 } from "../media/infotext.ts";
 
 /**
@@ -58,30 +63,42 @@ export class SampleNotFoundError extends Error {
   }
 }
 
-/** `{format, fields, source}` as a sidecar stores it, or null. */
+/**
+ * A sidecar's `raw`, with its fields read again from the blob they came from
+ * where this build can: a sample imported before the parser learned
+ * something then shows it too.
+ */
 function readRaw(value: unknown): SampleRaw | null {
   if (typeof value !== "object" || value === null) return null;
-  const { format, fields, source } = value as {
-    format?: unknown;
-    fields?: unknown;
-    source?: unknown;
-  };
+  const { format, fields, source } = value as Record<string, unknown>;
   if (typeof format !== "string" || format === "unknown") return null;
-  if (format === "civitai-meta" && typeof source === "object" && source) {
-    return {
-      format,
-      fields: parseCivitaiMeta(source as Record<string, unknown>).fields,
-    };
-  }
-  if (format === "a1111-infotext" && typeof source === "string") {
-    return { format, fields: parseA1111(source).fields };
-  }
   return {
     format: format as InfotextFormat,
-    fields: typeof fields === "object" && fields !== null
-      ? fields as InfotextFields
-      : {},
+    fields: rereadInfotext(format, source)?.fields ??
+      (typeof fields === "object" && fields !== null
+        ? fields as InfotextFields
+        : {}),
   };
+}
+
+/** The sidecar's own params when it has them, or else what `raw` holds. */
+function readGeneration(
+  sidecar: Sidecar,
+  raw: SampleRaw | null,
+): Generation | null {
+  if (Object.keys(sidecar.params).length > 0) {
+    return generationFromSidecar(sidecar);
+  }
+  if (raw === null) return null;
+  if (raw.format === "forgeui-sidecar") {
+    try {
+      const { source } = sidecar.raw as { source: unknown };
+      return generationFromSidecar(parseSidecar(JSON.stringify(source)));
+    } catch { /* the fields alone, then */ }
+  }
+  return Object.keys(raw.fields).length === 0
+    ? null
+    : { from: raw.format, ...raw.fields };
 }
 
 /** Civitai import arrives in Phase 3; the route says so rather than pretending. */
@@ -104,6 +121,11 @@ export interface SampleView extends SampleRow {
   media_url: string;
   /** What made it, when the sample came with that; null otherwise. */
   raw: SampleRaw | null;
+  /**
+   * The same, in one shape wherever the sample came from (§8.3): a
+   * promotion's params, or an import's `raw`. Null when nothing is known.
+   */
+  generation: Generation | null;
   /**
    * True when the sample carries a generation to reuse — a promotion. A
    * dropped file has empty params and offers no Edit in Generate (§8.3).
@@ -220,15 +242,21 @@ export interface ImportSampleInput {
   createdAt?: number;
 }
 
+/** What a sample's sidecar says about how it was made. */
+type MadeWith = Pick<SampleView, "raw" | "generation">;
+
+/** `file_migrations` row for {@link SampleStore.migrateGeneration}. */
+const GENERATION_MIGRATION = "sample-generation-1";
+
 export class SampleStore {
   #db: Database;
   #paths: DataPaths;
   #now: () => number;
   /**
-   * `raw` by sample id. A sample's sidecar is written once and never edited,
-   * so what was read from it once is what it says for good.
+   * What made each sample, by its id. A sidecar changes only in
+   * {@link rereadGeneration}, which drops the entry, so once read it stands.
    */
-  #raws = new Map<string, SampleRaw | null>();
+  #made = new Map<string, MadeWith>();
 
   constructor(options: {
     db: Database;
@@ -261,7 +289,7 @@ export class SampleStore {
     return {
       ...row,
       media_url: mediaUrl(row.path),
-      raw: this.#rawOf(row),
+      ...this.#madeWith(row),
       reusable: row.params !== null && Object.keys(row.params).length > 0,
     };
   }
@@ -539,26 +567,105 @@ export class SampleStore {
     }
   }
 
-  /**
-   * The sidecar's `raw`, with its fields read again from the blob they came
-   * from when this build knows the format. A sample imported before the
-   * parser learned Civitai's `civitaiResources` then shows its LoRAs too,
-   * rather than whatever the parser of the day managed — the blob is the
-   * record, and `fields` only ever a reading of it.
-   */
-  #rawOf(row: SampleRow): SampleRaw | null {
-    if (this.#raws.has(row.id)) return this.#raws.get(row.id)!;
-    let raw: SampleRaw | null = null;
+  /** What the sample's sidecar says made it, read once ({@link readRaw}). */
+  #madeWith(row: SampleRow): MadeWith {
+    const known = this.#made.get(row.id);
+    if (known !== undefined) return known;
+    let made: MadeWith = { raw: null, generation: null };
     try {
-      const sidecar = JSON.parse(
+      const sidecar = parseSidecar(
         Deno.readTextFileSync(diskPath(this.#paths, row.sidecar_path)),
-      ) as { raw?: unknown };
-      raw = readRaw(sidecar.raw);
+        row.sidecar_path,
+      );
+      const raw = readRaw(sidecar.raw);
+      made = { raw, generation: readGeneration(sidecar, raw) };
     } catch {
       // A sample whose sidecar is gone or unreadable still shows its picture.
     }
-    this.#raws.set(row.id, raw);
-    return raw;
+    this.#made.set(row.id, made);
+    return made;
+  }
+
+  /**
+   * {@link rereadGeneration}, once per data dir. It is not marked done while
+   * a sample failed, so the next start tries that one again.
+   */
+  async migrateGeneration(): Promise<{ updated: number; failed: number }> {
+    if (fileMigrationDone(this.#db, GENERATION_MIGRATION)) {
+      return { updated: 0, failed: 0 };
+    }
+    const result = await this.rereadGeneration();
+    if (result.failed === 0) {
+      markFileMigrationDone(this.#db, GENERATION_MIGRATION, this.#now());
+    }
+    return result;
+  }
+
+  /**
+   * Bring every sample's sidecar up to what this build can read (§8.3). One
+   * with no generation data gets what its own file carries, which nothing
+   * looked for when it was added; one that has some gets its fields read
+   * again from the stored blob. A promotion has its params already.
+   */
+  async rereadGeneration(): Promise<{ updated: number; failed: number }> {
+    let updated = 0;
+    let failed = 0;
+    for (const row of allSampleFiles(this.#db)) {
+      try {
+        const path = diskPath(this.#paths, row.sidecar_path);
+        const sidecar = parseSidecar(
+          await Deno.readTextFile(path),
+          row.sidecar_path,
+        );
+        if (Object.keys(sidecar.params).length > 0) continue;
+        const raw = await this.#reread(sidecar.raw, row);
+        if (
+          raw === null || JSON.stringify(raw) === JSON.stringify(sidecar.raw)
+        ) continue;
+        const temporary = `${path}.tmp`;
+        await Deno.writeTextFile(
+          temporary,
+          serializeSidecar({ ...sidecar, raw }),
+        );
+        // Deleted while this was reading it: leave nothing behind.
+        if (getSample(this.#db, row.id) === null) {
+          await removeFile(temporary);
+          continue;
+        }
+        await Deno.rename(temporary, path);
+        this.#made.delete(row.id);
+        updated++;
+      } catch (cause) {
+        // A sample whose files are gone has nothing to bring up to date.
+        if (cause instanceof Deno.errors.NotFound) continue;
+        failed++;
+        logError(
+          `samples: could not reread ${row.path} (${
+            cause instanceof Error ? cause.message : cause
+          })`,
+        );
+      }
+    }
+    return { updated, failed };
+  }
+
+  /** The `raw` a sidecar should hold, or null to leave it as it is. */
+  async #reread(
+    raw: unknown,
+    row: { kind: string; path: string },
+  ): Promise<unknown> {
+    const stored = typeof raw === "object" && raw !== null
+      ? raw as Record<string, unknown>
+      : {};
+    if (stored.format !== undefined && stored.format !== "unknown") {
+      const fresh = rereadInfotext(stored.format, stored.source);
+      return fresh === null ? null : { ...stored, fields: fresh.fields };
+    }
+    if (row.kind !== "image") return null;
+    const found = readInfotext(
+      await Deno.readFile(diskPath(this.#paths, row.path)),
+    );
+    return found.format === "unknown" ? null : found;
   }
 
   async #folder(

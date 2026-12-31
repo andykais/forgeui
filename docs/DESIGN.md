@@ -1369,6 +1369,41 @@ viewer shows it beside the picture: prompt and negative with a copy button,
 the checkpoint and LoRAs (linked to their page here when the library has
 them, to Civitai otherwise), and the settings.
 
+**`generation`: one shape for every sample.** Beside `raw` the sample view
+carries what made the picture in the same fields whether it is a promotion,
+an import or a file, and it is what `forge mcp` hands an agent:
+
+```json
+"generation": {
+  "from": "forgeui-sidecar",
+  "workflow": { "id": "sd15", "name": "SD 1.5" },
+  "prompt": "…", "negative_prompt": "…", "seed": 7, "steps": 20, "cfg": 7,
+  "sampler": "euler", "scheduler": "normal", "denoise": 1,
+  "width": 512, "height": 512, "model": "…safetensors", "model_hash": "…",
+  "loras": [ { "name": "…safetensors", "weight": 0.6, "hash": "…" } ],
+  "workflow_params": { "creativity": 0.4 }
+}
+```
+
+A field nobody recorded is absent, and `generation` is null when none was.
+`from` is `raw`'s format, or `forgeui-sidecar` for a promotion. `workflow`
+and `workflow_params`, the params with no field of their own, are there only
+for what this app made. Its prompt, seed and size come from the params and its
+settings from the queued graph, which is what ran: a workflow can fix its
+sampler there, or have a turbo switch that swaps the steps. A LoRA has
+`weight_clip` only when the text encoder's weight differs.
+
+**A ComfyUI graph is read by its links** (`src/media/comfy_graph.ts`): back
+from the saved file to the last sampler, then to the text it encoded, the
+LoRAs, the loader and the schedule. Where a link leads to something the
+reader does not know, or the file could have come from either of two samplers,
+the field is left out, never guessed.
+
+**Older samples** are brought up to date once, in the background at boot
+(`file_migrations`: `sample-generation-1`). One with no `raw` has its own file
+read for settings; one with a `raw` has its fields read again from the stored
+blob. Their sidecars are rewritten; the media is not touched.
+
 ---
 
 ## 9. Input media (image / mask / video params)

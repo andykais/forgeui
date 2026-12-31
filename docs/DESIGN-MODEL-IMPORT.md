@@ -1223,7 +1223,7 @@ raw = { format, fields, source }
 `fields` is a closed list — prompt, negative_prompt, seed, steps, cfg,
 sampler, scheduler, denoise, width, height, model, model_hash,
 model_version_id, clip_skip, loras[] — and anything outside it stays in
-`source` only. A LoRA is `{name, weight?, hash?, model_version_id?}`,
+`source` only. A LoRA is `{name, weight?, weight_clip?, hash?, model_version_id?}`,
 because Civitai images name them three ways, depending on what made the
 picture: A1111's `resources` (file name, short hash, weight), the site's own
 generator's `civitaiResources` (version id, sometimes the version's name) and
@@ -1398,7 +1398,7 @@ already exists, and the SwarmUI/ComfyUI importers that do not.
 |---|---|---|
 | A1111 infotext | PNG `tEXt`/`iTXt` key `parameters` | `a1111-infotext` |
 | A1111 infotext | JPEG/WebP EXIF `UserComment` | `a1111-infotext` |
-| ComfyUI | PNG `tEXt` keys `prompt` and `workflow` | `comfyui-workflow` |
+| ComfyUI | PNG `tEXt` keys `prompt` and `workflow` | `comfyui-workflow`, its fields read by the graph's links (DESIGN.md §8.3) |
 | ForgeUI | PNG `tEXt` key `forgeui` (§6.2 already writes it) | a full sidecar |
 | SwarmUI | PNG `tEXt` key `parameters`, JSON-shaped | `a1111-infotext` |
 | nothing | — | `unknown`, `fields: {}` |

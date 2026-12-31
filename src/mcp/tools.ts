@@ -108,17 +108,13 @@ async function findModel(
     null;
 }
 
-/** An import's generation data minus the prompt, which is listed beside it. */
-function generationOf(sample: SampleRow): Record<string, unknown> | undefined {
-  if (!sample.raw) return undefined;
-  const { prompt: _listed, ...rest } = sample.raw.fields;
-  return Object.keys(rest).length > 0
-    ? { from: sample.raw.format, ...rest }
-    : undefined;
-}
-
-/** One sample as the tools describe it: where it came from, what made it. */
-function sampleEntry(sample: SampleRow) {
+/**
+ * One sample as the tools describe it. `generation` is the server's, passed
+ * on as it is: one shape for an output, an import and a file, and null when
+ * nothing recorded how the picture was made.
+ */
+async function sampleEntry(forge: ForgeUi, sample: SampleRow) {
+  const { path, media_url } = await forge.absolutize(sample);
   return {
     id: sample.id,
     kind: sample.kind,
@@ -129,16 +125,9 @@ function sampleEntry(sample: SampleRow) {
       : sample.reusable
       ? "promoted from an output"
       : "added as a file",
-    // What made it: the params of a promotion, or what the source said
-    // for an import — prompt, negative, seed, steps, cfg, sampler, the
-    // model and the LoRAs with their weights. The settings a sample was
-    // made with are the best evidence of what a LoRA wants.
-    prompt: typeof sample.params?.prompt === "string"
-      ? sample.params.prompt
-      : typeof sample.raw?.fields.prompt === "string"
-      ? sample.raw.fields.prompt
-      : undefined,
-    generation: generationOf(sample),
+    path,
+    media_url,
+    generation: sample.generation,
   };
 }
 
@@ -389,26 +378,33 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
       "checkpoint or LoRA does — imported from where it was published, " +
       "added as a file, or promoted from one of its outputs. Look " +
       "before choosing a LoRA or its strength: the samples say what it is " +
-      "for far better than its name. Returns each sample's origin and, " +
-      "where the source recorded it, how it was made — prompt, negative, " +
-      "seed, steps, cfg, sampler, the checkpoint, and the LoRAs with their " +
-      "weights, which is the best guide to a LoRA's useful strength — " +
-      "followed by a small " +
-      "preview of the first `previews` of them. Name the model as the listings " +
+      "for far better than its name. Returns each sample's origin, file and " +
+      "`generation`: how it was made, in the same fields whether it is an " +
+      "output, an import or a file — prompt, negative_prompt, seed, steps, " +
+      "cfg, sampler, scheduler, denoise, width, height, model, and loras " +
+      "as {name, weight}, the best guide to a LoRA's useful strength. A " +
+      "field its source did not record is left out, and `generation` is " +
+      "null when nothing was. One made here also has its `workflow` and " +
+      "that workflow's other params in `workflow_params`. Newest first, " +
+      "every sample unless `limit` says fewer; `sample_count` is always " +
+      "the total. A small preview follows for the first `previews` of them. Name the model as the listings " +
       "do (`name`), or by its hash. add_model_sample adds one.",
     inputSchema: z.strictObject({
       model: z.string().describe(
         "the `name` from list_checkpoints or list_loras, or the model's hash",
       ),
+      limit: z.number().int().min(1).optional().describe(
+        "return at most this many samples, the newest; default all of them",
+      ),
       previews: z.number().int().min(0).max(24).optional().describe(
-        "how many of the samples to attach a picture of, default 4; every " +
-          "sample is listed either way, and 0 attaches none",
+        "how many of the samples returned to attach a picture of, default " +
+          "4; 0 attaches none",
       ),
       max_edge: z.number().int().min(128).max(2048).optional().describe(
         "longest edge of each preview in pixels, default 512",
       ),
     }),
-  }, async ({ model, previews, max_edge }) => {
+  }, async ({ model, limit, previews, max_edge }) => {
     try {
       const row = await findModel(forge, model);
       if (!row) {
@@ -420,11 +416,12 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
       const detail = await forge.get<{ samples?: SampleRow[] }>(
         `/api/models/${encodeURIComponent(row.id)}`,
       );
-      const samples = detail.samples ?? [];
+      const all = detail.samples ?? [];
+      const samples = all.slice(0, limit);
       const listing = {
         model: row.name,
         display_name: row.display_name,
-        sample_count: samples.length,
+        sample_count: all.length,
         output_count: row.output_count,
         summary: row.summary ?? undefined,
         notes: row.notes ?? undefined,
@@ -446,7 +443,9 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
             : "no samples yet — search_gallery with `model` set to this " +
               "name finds what it has made here instead"
           : undefined,
-        samples: samples.map(sampleEntry),
+        samples: await Promise.all(
+          samples.map((sample) => sampleEntry(forge, sample)),
+        ),
       };
       const shown = samples.slice(0, previews ?? DEFAULT_SAMPLE_PREVIEWS);
       const content: ReturnType<typeof mediaBlock | typeof textBlock>[] = [
@@ -553,13 +552,12 @@ export function createBridgeServer(options: BridgeOptions): McpServer {
         added = !before.some((entry) => entry.id === sample.id);
       }
       const sample_count = (await samplesNow()).length;
-      const { path, media_url } = await forge.absolutize(sample);
       return text({
         model: row.name,
         display_name: row.display_name,
         added,
         sample_count,
-        sample: { ...sampleEntry(sample), path, media_url },
+        sample: await sampleEntry(forge, sample),
       });
     } catch (cause) {
       return failure(cause);
