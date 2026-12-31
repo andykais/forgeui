@@ -151,11 +151,11 @@
     </div>
   {/if}
 
-  {#if fields.loras && fields.loras.length > 0}
+  {#if fields.loras?.length || fields.loras_incomplete}
     <div class="field">
       <div class="key">loras</div>
       <div class="loras">
-        {#each fields.loras as lora, i (i)}
+        {#each fields.loras ?? [] as lora, i (i)}
           {@const mine = local(lora.model_version_id, lora.hash)}
           <div class="lora">
             <span class="lora-name mono">
@@ -187,7 +187,11 @@
           </div>
         {/each}
         {#if fields.loras_incomplete}
-          <span class="dim">there may be others the file does not name</span>
+          <span class="dim">
+            {fields.loras?.length
+              ? "there may be others that could not be read"
+              : "some may have been used that could not be read"}
+          </span>
         {/if}
       </div>
     </div>

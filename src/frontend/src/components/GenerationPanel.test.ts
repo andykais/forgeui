@@ -53,13 +53,19 @@ describe("the generation panel", () => {
   });
 
   test("says so when the LoRAs listed may not be all of them", () => {
-    const { unmount } = render(GenerationPanel, { raw });
-    expect(screen.queryByText(/may be others/)).toBeNull();
-    unmount();
-    render(GenerationPanel, {
+    const plain = render(GenerationPanel, { raw });
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+    plain.unmount();
+    const some = render(GenerationPanel, {
       raw: { ...raw, fields: { ...raw.fields, loras_incomplete: true } },
     });
     expect(screen.getByText(/may be others/)).toBeTruthy();
+    some.unmount();
+    // Also when none of them could be read.
+    render(GenerationPanel, {
+      raw: { ...raw, fields: { prompt: "a fox", loras_incomplete: true } },
+    });
+    expect(screen.getByText(/some may have been used/)).toBeTruthy();
   });
 
   test("a LoRA in the library links to its page, by Civitai version", () => {
